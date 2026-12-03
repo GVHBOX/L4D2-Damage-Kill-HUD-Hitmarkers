@@ -14,6 +14,8 @@ Steam Workshop ID: `3849650006` (`https://steamcommunity.com/sharedfiles/filedet
 - **加固准星打击反馈与计数栏无黑底/越界防护**：
   - 为 `resource/ui/hud/hudscriptedmode.res` 中全部 14 组槽位（`Elem00` 打击反馈及 `Elem02..14` 三色骷髅计数栏）显式锁定 `paintbackground "0"`、`paintborder "0"`、`bgcolor_override "0 0 0 0"` 与 `fillcolor "0 0 0 0"`，防止搭配修改了 `ClientScheme.res` 的第三方 HUD 时在准星中心闪出黑色背景层。
   - 为 `hitmarker_anim.vmt` 增加 `$tier > 3` 越界钳位保护，确保异常 `name2` 值下始终保持全透明第 0 帧。
+- **修复过关结算与聊天提示在原版字体下出现 `?` 问号的问题**：
+  - 将聊天输出中的 Unicode 中点 `·` 与 emoji `💀` 全部替换为 L4D2 原版聊天字体 100% 支持的纯 ASCII 分隔符（`/`、`|`）与纯文字；过关结算、通关战绩与 `!kills` 同步支持跟随中/英文设置自动切换语言。
 
 ### Changes (English)
 - **Fixed cave echo / muffled / fading game audio after killing Special Infected**:
@@ -23,6 +25,8 @@ Steam Workshop ID: `3849650006` (`https://steamcommunity.com/sharedfiles/filedet
 - **Hardened Hitmarker & Counter HUD against flickering black layers**:
   - Explicitly locked `paintbackground "0"`, `paintborder "0"`, `bgcolor_override "0 0 0 0"`, and `fillcolor "0 0 0 0"` across all 14 `Elem00` + `Elem02..14` panel sets in `resource/ui/hud/hudscriptedmode.res`, preventing third-party `ClientScheme.res` themes from painting a dark rectangle behind the crosshair hitmarker.
   - Added `$tier > 3` bounds clamping in `hitmarker_anim.vmt` so unexpected `name2` values always fall back cleanly to transparent Frame 0.
+- **Fixed `?` missing-glyph symbols in chapter/campaign stats & chat notices on vanilla L4D2 fonts**:
+  - Replaced unsupported Unicode middle dots (`·`) and emoji (`💀`) across all `ClientPrint` messages with vanilla-safe ASCII separators (`/` and `|`), and made `[Chapter Stats]` / `[Campaign Stats]` / `!kills` respect the selected CN/EN language automatically.
 
 ---
 

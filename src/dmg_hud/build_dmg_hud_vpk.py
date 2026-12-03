@@ -3327,9 +3327,11 @@ __RING_ENTRIES__
 \t}
 };
 
-::AAA_DmgHud.PrintStatsSummary <- function(targetPlayer, titleTag)
+::AAA_DmgHud.PrintStatsSummary <- function(targetPlayer, titleTag, titleTagEn = null)
 {
 \tlocal self = ::AAA_DmgHud;
+\tlocal isEn = (self.GetMenuLang() == "en");
+\tlocal tag = (isEn && titleTagEn != null) ? titleTagEn : titleTag;
 \tlocal rows = [];
 \tforeach (eid, st in self._pStats)
 \t{
@@ -3343,15 +3345,18 @@ __RING_ENTRIES__
 \tif (rows.len() == 0)
 \t{
 \t\tif (targetPlayer != null && targetPlayer.IsValid())
-\t\t\tClientPrint(targetPlayer, 5, titleTag + " 暂无击杀或伤害记录");
+\t\t\tClientPrint(targetPlayer, 5, tag + (isEn ? " No kills or damage recorded yet" : " 暂无击杀或伤害记录"));
 \t\treturn;
 \t}
 
 \tforeach (idx, st in rows)
 \t{
 \t\tlocal hiVal = ("hiKills" in st) ? st.hiKills : 0;
-\t\tlocal line = format("%s #%d %s: 击杀 %d (普感 %d · 特感 %d · 高危 %d · 爆头 %d) · 伤害 %d",
-\t\t\ttitleTag, idx + 1, st.name, st.kills, st.ciKills, st.siKills, hiVal, st.hs, st.totalDmg);
+\t\tlocal line = isEn
+\t\t\t? format("%s #%d %s: Kills %d (Common %d / SI %d / Boss %d / HS %d) | DMG %d",
+\t\t\t\ttag, idx + 1, st.name, st.kills, st.ciKills, st.siKills, hiVal, st.hs, st.totalDmg)
+\t\t\t: format("%s #%d %s: 击杀 %d (普感 %d / 特感 %d / Boss %d / 爆头 %d) | 伤害 %d",
+\t\t\t\ttag, idx + 1, st.name, st.kills, st.ciKills, st.siKills, hiVal, st.hs, st.totalDmg);
 \t\tif (targetPlayer != null && targetPlayer.IsValid())
 \t\t\tClientPrint(targetPlayer, 5, line);
 \t\telse
@@ -3818,7 +3823,7 @@ __RING_ENTRIES__
 \tself.SaveCampaignState(1);
 \tif (self.CFG.enabled && self.CFG.round_report)
 \t{
-\t\tself.PrintStatsSummary(null, "[过关结算]");
+\t\tself.PrintStatsSummary(null, "[过关结算]", "[Chapter Stats]");
 \t}
 };
 
@@ -3853,7 +3858,7 @@ __RING_ENTRIES__
 \tself.ScheduleCode("::AAA_DmgHud.RestorePacked2IfDrifted(true);", 0.80);
 \tif (self.CFG.enabled && self.CFG.round_report)
 \t{
-\t\tself.PrintStatsSummary(null, "[通关战绩]");
+\t\tself.PrintStatsSummary(null, "[通关战绩]", "[Campaign Stats]");
 \t}
 };
 
@@ -4131,7 +4136,7 @@ __RING_ENTRIES__
 \t\t\thmS,
 \t\t\tsfxS,
 \t\t\tfireOn ? onS : offS));
-\t\tClientPrint(p, 5, "[12] English  [0] 清零战绩  [q] 退出  (微调: u/d/l/r/step/zero · 自动存盘)");
+\t\tClientPrint(p, 5, "[12] English  [0] 清零战绩  [q] 退出  (微调: u/d/l/r/step/zero | 自动存盘)");
 \t\treturn;
 \t}
 \tlocal hmOn = hasHm ? (rt.AAA_Hitmarker.CFG.enabled ? "ON" : "OFF") : "N/A";
@@ -4154,7 +4159,7 @@ __RING_ENTRIES__
 \t\thmOn,
 \t\tsfxOn,
 \t\tfireOn ? "ON" : "OFF"));
-\tClientPrint(p, 5, "[12] 中文  [0] Reset Stats  [q] Exit  (Nudge: u/d/l/r/step/zero · Auto-saved)");
+\tClientPrint(p, 5, "[12] 中文  [0] Reset Stats  [q] Exit  (Nudge: u/d/l/r/step/zero | Auto-saved)");
 };
 
 ::AAA_DmgHud.PrecacheUiSfx <- function()
@@ -4728,7 +4733,7 @@ __RING_ENTRIES__
 
 \tif (txt == "!kills" || txt == "!stats")
 \t{
-\t\tself.PrintStatsSummary(p, "[战绩]");
+\t\tself.PrintStatsSummary(p, "[战绩]", "[Stats]");
 \t}
 \telse if (txt == "!dmg" || txt == "!dmg status")
 \t{
@@ -4822,28 +4827,28 @@ __RING_ENTRIES__
 \t\tself.CFG.hud_scale = "720p";
 \t\tself.UpdateScriptedHud(true);
 \t\tself.SavePrefsToDisk();
-\t\tClientPrint(p, 5, "[DmgHud] 计数 HUD 缩放: 大 (720p/l, 1.24x · 全分辨率自动 1:1 同比高)");
+\t\tClientPrint(p, 5, "[DmgHud] 计数 HUD 缩放: 大 (720p/l, 1.24x, 全分辨率自动 1:1 同比高)");
 \t}
 \telse if (txt == "!dmg hudscale 1080p" || txt == "!dmg hudscale 1080" || txt == "!dmg hudscale m")
 \t{
 \t\tself.CFG.hud_scale = "1080p";
 \t\tself.UpdateScriptedHud(true);
 \t\tself.SavePrefsToDisk();
-\t\tClientPrint(p, 5, "[DmgHud] 计数 HUD 缩放: 默认 (1080p/m, 1.00x · 全分辨率自动 1:1 同比高)");
+\t\tClientPrint(p, 5, "[DmgHud] 计数 HUD 缩放: 默认 (1080p/m, 1.00x, 全分辨率自动 1:1 同比高)");
 \t}
 \telse if (txt == "!dmg hudscale 2k" || txt == "!dmg hudscale 1440p" || txt == "!dmg hudscale 1440" || txt == "!dmg hudscale s")
 \t{
 \t\tself.CFG.hud_scale = "2k";
 \t\tself.UpdateScriptedHud(true);
 \t\tself.SavePrefsToDisk();
-\t\tClientPrint(p, 5, "[DmgHud] 计数 HUD 缩放: 紧凑 (2k/s, 0.82x · 全分辨率自动 1:1 同比高)");
+\t\tClientPrint(p, 5, "[DmgHud] 计数 HUD 缩放: 紧凑 (2k/s, 0.82x, 全分辨率自动 1:1 同比高)");
 \t}
 \telse if (txt == "!dmg hudscale 4k" || txt == "!dmg hudscale 2160p" || txt == "!dmg hudscale 2160" || txt == "!dmg hudscale xs")
 \t{
 \t\tself.CFG.hud_scale = "4k";
 \t\tself.UpdateScriptedHud(true);
 \t\tself.SavePrefsToDisk();
-\t\tClientPrint(p, 5, "[DmgHud] 计数 HUD 缩放: 极小 (4k/xs, 0.68x · 全分辨率自动 1:1 同比高)");
+\t\tClientPrint(p, 5, "[DmgHud] 计数 HUD 缩放: 极小 (4k/xs, 0.68x, 全分辨率自动 1:1 同比高)");
 \t}
 \telse if (txt == "!dmg hudchk")
 \t{
@@ -4920,7 +4925,7 @@ __RING_ENTRIES__
 \t}
 \telse if (txt == "!dmgtest")
 \t{
-\t\tClientPrint(p, 5, "[DmgHud 3D] 演示: 白(-36) -> 红爆头(-144)+绿💀+1(普感) -> 白(-168)+血环 -> 黄💀+1(特感) -> 粉💀+1(高危Boss)");
+\t\tClientPrint(p, 5, "[DmgHud 3D] 演示: 白(-36) -> 红爆头(-144)+绿骷髅+1(普感) -> 白(-168)+血环 -> 黄骷髅+1(特感) -> 粉骷髅+1(Boss)");
 \t\tself.RunDemo(p);
 \t}
 };

@@ -2118,9 +2118,11 @@ else
 	}
 };
 
-::AAA_DmgHud.PrintStatsSummary <- function(targetPlayer, titleTag)
+::AAA_DmgHud.PrintStatsSummary <- function(targetPlayer, titleTag, titleTagEn = null)
 {
 	local self = ::AAA_DmgHud;
+	local isEn = (self.GetMenuLang() == "en");
+	local tag = (isEn && titleTagEn != null) ? titleTagEn : titleTag;
 	local rows = [];
 	foreach (eid, st in self._pStats)
 	{
@@ -2134,15 +2136,18 @@ else
 	if (rows.len() == 0)
 	{
 		if (targetPlayer != null && targetPlayer.IsValid())
-			ClientPrint(targetPlayer, 5, titleTag + " 暂无击杀或伤害记录");
+			ClientPrint(targetPlayer, 5, tag + (isEn ? " No kills or damage recorded yet" : " 暂无击杀或伤害记录"));
 		return;
 	}
 
 	foreach (idx, st in rows)
 	{
 		local hiVal = ("hiKills" in st) ? st.hiKills : 0;
-		local line = format("%s #%d %s: 击杀 %d (普感 %d · 特感 %d · 高危 %d · 爆头 %d) · 伤害 %d",
-			titleTag, idx + 1, st.name, st.kills, st.ciKills, st.siKills, hiVal, st.hs, st.totalDmg);
+		local line = isEn
+			? format("%s #%d %s: Kills %d (Common %d / SI %d / Boss %d / HS %d) | DMG %d",
+				tag, idx + 1, st.name, st.kills, st.ciKills, st.siKills, hiVal, st.hs, st.totalDmg)
+			: format("%s #%d %s: 击杀 %d (普感 %d / 特感 %d / Boss %d / 爆头 %d) | 伤害 %d",
+				tag, idx + 1, st.name, st.kills, st.ciKills, st.siKills, hiVal, st.hs, st.totalDmg);
 		if (targetPlayer != null && targetPlayer.IsValid())
 			ClientPrint(targetPlayer, 5, line);
 		else
@@ -2609,7 +2614,7 @@ else
 	self.SaveCampaignState(1);
 	if (self.CFG.enabled && self.CFG.round_report)
 	{
-		self.PrintStatsSummary(null, "[过关结算]");
+		self.PrintStatsSummary(null, "[过关结算]", "[Chapter Stats]");
 	}
 };
 
@@ -2644,7 +2649,7 @@ else
 	self.ScheduleCode("::AAA_DmgHud.RestorePacked2IfDrifted(true);", 0.80);
 	if (self.CFG.enabled && self.CFG.round_report)
 	{
-		self.PrintStatsSummary(null, "[通关战绩]");
+		self.PrintStatsSummary(null, "[通关战绩]", "[Campaign Stats]");
 	}
 };
 
@@ -2922,7 +2927,7 @@ else
 			hmS,
 			sfxS,
 			fireOn ? onS : offS));
-		ClientPrint(p, 5, "[12] English  [0] 清零战绩  [q] 退出  (微调: u/d/l/r/step/zero · 自动存盘)");
+		ClientPrint(p, 5, "[12] English  [0] 清零战绩  [q] 退出  (微调: u/d/l/r/step/zero | 自动存盘)");
 		return;
 	}
 	local hmOn = hasHm ? (rt.AAA_Hitmarker.CFG.enabled ? "ON" : "OFF") : "N/A";
@@ -2945,7 +2950,7 @@ else
 		hmOn,
 		sfxOn,
 		fireOn ? "ON" : "OFF"));
-	ClientPrint(p, 5, "[12] 中文  [0] Reset Stats  [q] Exit  (Nudge: u/d/l/r/step/zero · Auto-saved)");
+	ClientPrint(p, 5, "[12] 中文  [0] Reset Stats  [q] Exit  (Nudge: u/d/l/r/step/zero | Auto-saved)");
 };
 
 ::AAA_DmgHud.PrecacheUiSfx <- function()
@@ -3519,7 +3524,7 @@ else
 
 	if (txt == "!kills" || txt == "!stats")
 	{
-		self.PrintStatsSummary(p, "[战绩]");
+		self.PrintStatsSummary(p, "[战绩]", "[Stats]");
 	}
 	else if (txt == "!dmg" || txt == "!dmg status")
 	{
@@ -3613,28 +3618,28 @@ else
 		self.CFG.hud_scale = "720p";
 		self.UpdateScriptedHud(true);
 		self.SavePrefsToDisk();
-		ClientPrint(p, 5, "[DmgHud] 计数 HUD 缩放: 大 (720p/l, 1.24x · 全分辨率自动 1:1 同比高)");
+		ClientPrint(p, 5, "[DmgHud] 计数 HUD 缩放: 大 (720p/l, 1.24x, 全分辨率自动 1:1 同比高)");
 	}
 	else if (txt == "!dmg hudscale 1080p" || txt == "!dmg hudscale 1080" || txt == "!dmg hudscale m")
 	{
 		self.CFG.hud_scale = "1080p";
 		self.UpdateScriptedHud(true);
 		self.SavePrefsToDisk();
-		ClientPrint(p, 5, "[DmgHud] 计数 HUD 缩放: 默认 (1080p/m, 1.00x · 全分辨率自动 1:1 同比高)");
+		ClientPrint(p, 5, "[DmgHud] 计数 HUD 缩放: 默认 (1080p/m, 1.00x, 全分辨率自动 1:1 同比高)");
 	}
 	else if (txt == "!dmg hudscale 2k" || txt == "!dmg hudscale 1440p" || txt == "!dmg hudscale 1440" || txt == "!dmg hudscale s")
 	{
 		self.CFG.hud_scale = "2k";
 		self.UpdateScriptedHud(true);
 		self.SavePrefsToDisk();
-		ClientPrint(p, 5, "[DmgHud] 计数 HUD 缩放: 紧凑 (2k/s, 0.82x · 全分辨率自动 1:1 同比高)");
+		ClientPrint(p, 5, "[DmgHud] 计数 HUD 缩放: 紧凑 (2k/s, 0.82x, 全分辨率自动 1:1 同比高)");
 	}
 	else if (txt == "!dmg hudscale 4k" || txt == "!dmg hudscale 2160p" || txt == "!dmg hudscale 2160" || txt == "!dmg hudscale xs")
 	{
 		self.CFG.hud_scale = "4k";
 		self.UpdateScriptedHud(true);
 		self.SavePrefsToDisk();
-		ClientPrint(p, 5, "[DmgHud] 计数 HUD 缩放: 极小 (4k/xs, 0.68x · 全分辨率自动 1:1 同比高)");
+		ClientPrint(p, 5, "[DmgHud] 计数 HUD 缩放: 极小 (4k/xs, 0.68x, 全分辨率自动 1:1 同比高)");
 	}
 	else if (txt == "!dmg hudchk")
 	{
@@ -3711,7 +3716,7 @@ else
 	}
 	else if (txt == "!dmgtest")
 	{
-		ClientPrint(p, 5, "[DmgHud 3D] 演示: 白(-36) -> 红爆头(-144)+绿💀+1(普感) -> 白(-168)+血环 -> 黄💀+1(特感) -> 粉💀+1(高危Boss)");
+		ClientPrint(p, 5, "[DmgHud 3D] 演示: 白(-36) -> 红爆头(-144)+绿骷髅+1(普感) -> 白(-168)+血环 -> 黄骷髅+1(特感) -> 粉骷髅+1(Boss)");
 		self.RunDemo(p);
 	}
 };
