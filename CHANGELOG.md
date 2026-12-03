@@ -21,6 +21,8 @@ Steam Workshop ID: `3849650006` (`https://steamcommunity.com/sharedfiles/filedet
 #### 视觉、战斗逻辑与文字修复
 - **修复燃烧 Tank 期间打头导致后续燃烧伤害被污染为红色爆头反馈的 Bug**：
   - 针对 Source 引擎 `CEntityFlame` / `CInferno` 燃烧跳字沿用实体旧 `m_LastHitGroup` 的特性，在打击反馈与 3D 飘字双模块新增 `IsFireDotDamage` + `CanHeadshotDamage` 判定：燃烧/爆炸等非弹道/非近战持续伤害永远保持常规白色反馈，不再因期间子弹爆头而被误判为红 X / 爆头音效，也不再误计燃烧致死爆头数。
+- **上移默认「中下」计数栏预设位置 18px（480p 虚拟坐标 `432 → 424`）**：
+  - 彻底避开原版 HUD 底部队友栏的白色医疗包 `+` 图标，开箱即不遮挡。
 - **加固准星打击反馈与计数栏无黑底/越界防护**：
   - 为 `resource/ui/hud/hudscriptedmode.res` 中全部 14 组槽位的文本/闪光面板锁定 `paintbackground "0"` / `bgcolor_override "0 0 0 0"`，同时为 `Elem00Im` 与 `Elem02Im..Elem14Im` 图像面板显式锁定 `fillcolor "0 0 0 0"` 与 `paintborder "0"`（保持原生 `ImagePanel` 贴图正常渲染），防止搭配修改 `ClientScheme.res` 的第三方 HUD 时在准星处闪出黑色背景层；并为 `hitmarker_anim.vmt` 增加 `$tier > 3` 越界归零保护。
 - **修复过关结算与聊天提示在原版字体下出现 `?` 问号的问题**：
@@ -40,6 +42,8 @@ Steam Workshop ID: `3849650006` (`https://steamcommunity.com/sharedfiles/filedet
 #### Visual, Combat Logic & Chat Font Fixes
 - **Fixed bullet headshots on a burning Tank contaminating subsequent fire burn ticks into red headshot feedback**:
   - Added unified `IsFireDotDamage` + `CanHeadshotDamage` guards across both Hitmarker and 3D Damage scripts so fire/inferno/blast ticks never inherit a victim's stale `m_LastHitGroup == 1` (`HITGROUP_HEAD`) after a bullet headshot.
+- **Raised default `Bottom` Kill HUD preset by 18px (`432 → 424` in 480p VGUI coordinates)**:
+  - Clears the vanilla teammate panel's white medkit `+` icon out of the box with zero overlap.
 - **Hardened Hitmarker & Counter HUD against flickering black layers**:
   - Locked `paintbackground "0"` / `bgcolor_override "0 0 0 0"` on all `Elem*Data` & `Elem*Fl` panels and `fillcolor "0 0 0 0"` / `paintborder "0"` on all `Elem00Im` & `Elem02Im..Elem14Im` image panels in `resource/ui/hud/hudscriptedmode.res`, preventing third-party `ClientScheme.res` HUDs from drawing a dark box behind the crosshair hitmarker while keeping `ImagePanel` rendering intact, plus `$tier > 3` bounds clamping in `hitmarker_anim.vmt`.
 - **Fixed `?` missing-glyph symbols in chapter/campaign stats & chat notices on vanilla L4D2 fonts**:

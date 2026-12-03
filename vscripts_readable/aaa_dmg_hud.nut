@@ -1318,7 +1318,7 @@ else
 	local totalW = ciGroupW + midGap + siGroupW + midGap + hiGroupW;
 
 	local pos = self.CFG.hud_pos;
-	local centerY = 432.0;
+	local centerY = 424.0;
 	local baseLeft = 320.0 - totalW * 0.5;
 	if (pos == "low") centerY = 446.0;
 	else if (pos == "top") centerY = 24.0;

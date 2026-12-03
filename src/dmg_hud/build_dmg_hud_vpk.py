@@ -2537,7 +2537,7 @@ __RING_ENTRIES__
 \tlocal totalW = ciGroupW + midGap + siGroupW + midGap + hiGroupW;
 
 \tlocal pos = self.CFG.hud_pos;
-\tlocal centerY = 432.0;
+\tlocal centerY = 424.0;
 \tlocal baseLeft = 320.0 - totalW * 0.5;
 \tif (pos == "low") centerY = 446.0;
 \telse if (pos == "top") centerY = 24.0;
