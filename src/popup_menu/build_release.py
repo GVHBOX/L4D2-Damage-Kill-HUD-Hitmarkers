@@ -37,7 +37,7 @@ from workshop_pack import build_workshop_vpk  # noqa: E402
 VANILLA_CLIENTMENU = RELEASE_DIR / "assets" / "clientmenu_vanilla.txt"
 RELEASE_VERSION_NUM = "0.0.3"
 RELEASE_VERSION_TAG = f"v{RELEASE_VERSION_NUM}"
-OUT_VPK_NAME = f"Damage_Kill_HUD_Popup_Menu_Optional_{RELEASE_VERSION_TAG}.vpk"
+OUT_VPK_NAME = f"Custom_Settings_Menu_{RELEASE_VERSION_TAG}.vpk"
 MAIN_PACK_URL = "https://steamcommunity.com/sharedfiles/filedetails/?id=3849650006"
 
 
@@ -353,7 +353,7 @@ def build_preview_jpg() -> bytes:
 
     d.rectangle([(0, 0), (w, 80)], fill=(12, 16, 22, 255))
     d.line([(0, 80), (w, 80)], fill=(255, 198, 68, 255), width=3)
-    d.text((w // 2, 28), "OPTIONAL POPUP MENU", font=f_hdr, fill=(255, 255, 255, 255), anchor="mm")
+    d.text((w // 2, 28), "CUSTOM SETTINGS MENU", font=f_hdr, fill=(255, 255, 255, 255), anchor="mm")
     d.text((w // 2, 58), "1-5 键直接操作 · 首页一键切中/英文 · 实时 [开/关]", font=f_sub, fill=(255, 212, 102, 255), anchor="mm")
 
     # Top card: Page 1 Category Hub (CN)
@@ -384,7 +384,7 @@ def build_preview_jpg() -> bytes:
         ("1.", "3D Damage", "[ON]", (110, 248, 164)),
         ("2.", "Bottom Kill HUD", "[ON]", (110, 248, 164)),
         ("3.", "Hitmarker X", "[ON]", (110, 248, 164)),
-        ("4.", "Hitmarker SFX", "[ON]", (110, 248, 164)),
+        ("4.", "Reset Default", "", (176, 186, 202)),
     ]
     for i, (num, txt, badge, bcol) in enumerate(en_rows):
         ry = 325 + i * 23
@@ -408,12 +408,12 @@ def build_addoninfo_txt() -> bytes:
     text = f'''"AddonInfo"
 {{
 \taddonSteamAppID\t\t550
-\taddontitle\t\t"3D Damage & Hitmarkers - Optional Popup Menu ({RELEASE_VERSION_TAG})"
+\taddontitle\t\t"Custom Settings Menu ({RELEASE_VERSION_TAG})"
 \taddonversion\t\t"{RELEASE_VERSION_NUM}"
 \taddonauthor\t\t"GVH"
 \taddonURL0\t\t"{MAIN_PACK_URL}"
 \taddonContent_Script\t1
-\taddonDescription\t"Optional lightweight ClientMenu.txt popup menu for 3D Damage, Kills & Hitmarkers (Workshop ID 3849650006). Type !dmghud (or !dh) for a 1-5 key category menu with Page 1 CN/EN language toggle and real-time [ON/OFF] status. Zero HUD conflict; conflicts only with other ClientMenu.txt addons like Admin Menu."
+\taddonDescription\t"Optional lightweight ClientMenu.txt custom settings menu for 3D Damage, Kills & Hitmarkers (Workshop ID 3849650006). Type !dmghud (or !dh) for a 1-5 key category menu with Page 1 CN/EN language toggle, 0-100% audio volume controls, and real-time [ON/OFF] status. Zero HUD conflict; conflicts only with other ClientMenu.txt addons like Admin Menu."
 }}
 '''
     return text.encode("utf-8")
