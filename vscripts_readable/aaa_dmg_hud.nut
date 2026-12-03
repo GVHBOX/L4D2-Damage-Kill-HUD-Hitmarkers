@@ -48,10 +48,10 @@ if (!("AAA_DmgHud" in getroottable()))
 			outline = "light",      // "light" (default) | "bold" | "none"
 			menu_lang = "cn",       // "cn" | "en" (toggled in menu or via !dmghud cn|en)
 			hm_enabled = true,      // synced with AAA_Hitmarker.CFG.enabled & persisted to disk
-			hm_sound = true,        // synced with AAA_Hitmarker.CFG.enable_sound & persisted to disk
-			hm_vol = 100,           // hitmarker SFX volume tier: 25 | 50 | 75 | 100 (default)
-			ui_sfx = true,          // menu tactile UI button SFX ON/OFF
-			ui_vol = 50,            // menu tactile UI button SFX volume tier: 25 | 50 (default) | 75 | 100
+			hm_sound = true,        // derived from hm_vol > 0 (kept synced for backward compatibility)
+			hm_vol = 50,            // hitmarker SFX volume tier: 0 (OFF) | 25 | 50 (default) | 75 | 100
+			ui_sfx = true,          // derived from ui_vol > 0 (kept synced for backward compatibility)
+			ui_vol = 50,            // menu tactile UI button SFX volume tier: 0 (OFF) | 25 | 50 (default) | 75 | 100
 			dur_dmg = 0.78,
 			dur_kill = 1.15,
 			dur_hp = 1.25,
@@ -203,7 +203,7 @@ else
 	if (!("menu_lang" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.menu_lang <- "cn";
 	if (!("hm_enabled" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_enabled <- true;
 	if (!("hm_sound" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_sound <- true;
-	if (!("hm_vol" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_vol <- 100;
+	if (!("hm_vol" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_vol <- 50;
 	if (!("ui_sfx" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.ui_sfx <- true;
 	if (!("ui_vol" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.ui_vol <- 50;
 	if (!("PREFS_FILE" in ::AAA_DmgHud)) ::AAA_DmgHud.PREFS_FILE <- "aaa_dmg_hud_prefs.cfg";
@@ -1648,22 +1648,29 @@ else
 	if (("AAA_Hitmarker" in rt) && ("CFG" in rt.AAA_Hitmarker))
 	{
 		self.CFG.hm_enabled = rt.AAA_Hitmarker.CFG.enabled ? true : false;
-		self.CFG.hm_sound = rt.AAA_Hitmarker.CFG.enable_sound ? true : false;
-		if ("sound_volume" in rt.AAA_Hitmarker.CFG)
-			self.CFG.hm_vol = self.NormalizeAudioVol(rt.AAA_Hitmarker.CFG.sound_volume);
+		local hv = ("sound_volume" in rt.AAA_Hitmarker.CFG) ? self.NormalizeAudioVol(rt.AAA_Hitmarker.CFG.sound_volume, 50) : self.NormalizeAudioVol(self.CFG.hm_vol, 50);
+		if (!rt.AAA_Hitmarker.CFG.enable_sound) hv = 0;
+		self.CFG.hm_vol = hv;
+		self.CFG.hm_sound = (hv > 0);
 	}
 };
 
 ::AAA_DmgHud.ApplyHitmarkerPrefs <- function()
 {
 	local self = ::AAA_DmgHud;
+	local hv = self.NormalizeAudioVol(self.CFG.hm_vol, 50);
+	self.CFG.hm_vol = hv;
+	self.CFG.hm_sound = (hv > 0);
+	local uv = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
+	self.CFG.ui_vol = uv;
+	self.CFG.ui_sfx = (uv > 0);
 	local rt = getroottable();
 	if (("AAA_Hitmarker" in rt) && ("CFG" in rt.AAA_Hitmarker))
 	{
 		local hm = rt.AAA_Hitmarker;
 		hm.CFG.enabled = self.CFG.hm_enabled ? true : false;
-		hm.CFG.enable_sound = self.CFG.hm_sound ? true : false;
-		hm.CFG.sound_volume <- self.NormalizeAudioVol(self.CFG.hm_vol);
+		hm.CFG.sound_volume <- hv;
+		hm.CFG.enable_sound = (hv > 0);
 		hm.CFG.ignore_fire_dot = self.CFG.ignore_fire_dot ? true : false;
 	}
 };
@@ -1672,11 +1679,14 @@ else
 {
 	local self = ::AAA_DmgHud;
 	self.SyncHitmarkerToCfg();
+	local hv = self.NormalizeAudioVol(self.CFG.hm_vol, 50);
+	local uv = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
 	return {
+		v = 4,
 		enabled = self.CFG.enabled,
 		outline = self.CFG.outline,
 		size_bias = self.CFG.size_bias,
-		show_common_dmg = self.CFG.show_common_dmg,
+		show_common_dmg = true,
 		show_target_hp = self.CFG.show_target_hp,
 		hud_enabled = self.CFG.hud_enabled,
 		hud_mode = self.CFG.hud_mode,
@@ -1688,10 +1698,10 @@ else
 		ignore_fire_dot = self.CFG.ignore_fire_dot,
 		menu_lang = self.CFG.menu_lang,
 		hm_enabled = self.CFG.hm_enabled,
-		hm_sound = self.CFG.hm_sound,
-		hm_vol = self.NormalizeAudioVol(self.CFG.hm_vol),
-		ui_sfx = self.CFG.ui_sfx,
-		ui_vol = self.NormalizeAudioVol(self.CFG.ui_vol, 50),
+		hm_sound = (hv > 0),
+		hm_vol = hv,
+		ui_sfx = (uv > 0),
+		ui_vol = uv,
 	};
 };
 
@@ -1699,10 +1709,11 @@ else
 {
 	local self = ::AAA_DmgHud;
 	if (typeof(prefs) != "table") return;
+	local pv = ("v" in prefs) ? prefs.v.tointeger() : 3;
 	if ("enabled" in prefs) self.CFG.enabled = prefs.enabled ? true : false;
 	if (("outline" in prefs) && (prefs.outline in self.MODELS)) self.CFG.outline = prefs.outline;
 	if ("size_bias" in prefs) self.CFG.size_bias = prefs.size_bias;
-	if ("show_common_dmg" in prefs) self.CFG.show_common_dmg = prefs.show_common_dmg ? true : false;
+	self.CFG.show_common_dmg = true;
 	if ("show_target_hp" in prefs) self.CFG.show_target_hp = prefs.show_target_hp ? true : false;
 	if ("hud_enabled" in prefs) self.CFG.hud_enabled = prefs.hud_enabled ? true : false;
 	if (("hud_mode" in prefs) && prefs.hud_mode == "kills") self.CFG.hud_mode = "kills";
@@ -1726,10 +1737,16 @@ else
 	if ("ignore_fire_dot" in prefs) self.CFG.ignore_fire_dot = prefs.ignore_fire_dot ? true : false;
 	if (("menu_lang" in prefs) && (prefs.menu_lang == "cn" || prefs.menu_lang == "en")) self.CFG.menu_lang = prefs.menu_lang;
 	if ("hm_enabled" in prefs) self.CFG.hm_enabled = prefs.hm_enabled ? true : false;
-	if ("hm_sound" in prefs) self.CFG.hm_sound = prefs.hm_sound ? true : false;
-	if ("hm_vol" in prefs) self.CFG.hm_vol = self.NormalizeAudioVol(prefs.hm_vol);
-	if ("ui_sfx" in prefs) self.CFG.ui_sfx = prefs.ui_sfx ? true : false;
+	if ("hm_vol" in prefs) self.CFG.hm_vol = self.NormalizeAudioVol(prefs.hm_vol, 50);
 	if ("ui_vol" in prefs) self.CFG.ui_vol = self.NormalizeAudioVol(prefs.ui_vol, 50);
+	if (pv < 4)
+	{
+		if (("hm_sound" in prefs) && !prefs.hm_sound) self.CFG.hm_vol = 0;
+		else if (self.CFG.hm_vol == 100) self.CFG.hm_vol = 50;
+		if (("ui_sfx" in prefs) && !prefs.ui_sfx) self.CFG.ui_vol = 0;
+	}
+	self.CFG.hm_sound = (self.CFG.hm_vol > 0);
+	self.CFG.ui_sfx = (self.CFG.ui_vol > 0);
 	self.ApplyHitmarkerPrefs();
 };
 
@@ -1737,10 +1754,11 @@ else
 {
 	local self = ::AAA_DmgHud;
 	self.SyncHitmarkerToCfg();
+	local hv = self.NormalizeAudioVol(self.CFG.hm_vol, 50);
+	local uv = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
 	local data = format(
-		"v=3;enabled=%d;show_common_dmg=%d;show_target_hp=%d;hud_enabled=%d;hud_pos=%s;hud_scale=%s;hud_off_x=%d;hud_off_y=%d;hud_step=%d;outline=%s;size_bias=%d;ignore_fire_dot=%d;menu_lang=%s;hm_enabled=%d;hm_sound=%d;hm_vol=%d;ui_sfx=%d;ui_vol=%d;",
+		"v=4;enabled=%d;show_common_dmg=1;show_target_hp=%d;hud_enabled=%d;hud_pos=%s;hud_scale=%s;hud_off_x=%d;hud_off_y=%d;hud_step=%d;outline=%s;size_bias=%d;ignore_fire_dot=%d;menu_lang=%s;hm_enabled=%d;hm_sound=%d;hm_vol=%d;ui_sfx=%d;ui_vol=%d;",
 		self.CFG.enabled ? 1 : 0,
-		self.CFG.show_common_dmg ? 1 : 0,
 		self.CFG.show_target_hp ? 1 : 0,
 		self.CFG.hud_enabled ? 1 : 0,
 		self.CFG.hud_pos,
@@ -1753,10 +1771,10 @@ else
 		self.CFG.ignore_fire_dot ? 1 : 0,
 		self.CFG.menu_lang,
 		self.CFG.hm_enabled ? 1 : 0,
-		self.CFG.hm_sound ? 1 : 0,
-		self.NormalizeAudioVol(self.CFG.hm_vol),
-		self.CFG.ui_sfx ? 1 : 0,
-		self.NormalizeAudioVol(self.CFG.ui_vol, 50)
+		(hv > 0) ? 1 : 0,
+		hv,
+		(uv > 0) ? 1 : 0,
+		uv
 	);
 	try { StringToFile(self.PREFS_FILE, data); } catch (e) {}
 };
@@ -1789,7 +1807,7 @@ else
 			if (sb > 1) sb = 1;
 			prefs[k] <- sb;
 		}
-		else if (k == "hud_off_x" || k == "hud_off_y" || k == "hud_step" || k == "hm_vol" || k == "ui_vol")
+		else if (k == "v" || k == "hud_off_x" || k == "hud_off_y" || k == "hud_step" || k == "hm_vol" || k == "ui_vol")
 		{
 			local iv = 0;
 			try { iv = v.tointeger(); } catch (e3) { iv = 0; }
@@ -1801,7 +1819,9 @@ else
 		}
 	}
 	if (prefs.len() == 0) return false;
+	local needUpgradeSave = (!("v" in prefs) || prefs.v < 4);
 	self.ApplyPrefs(prefs);
+	if (needUpgradeSave) self.SavePrefsToDisk();
 	return true;
 };
 
@@ -2265,6 +2285,26 @@ else
 	}
 };
 
+::AAA_DmgHud.IsFireDotDamage <- function(dmgType, weapon = "")
+{
+	if ((dmgType & 0x20000002) != 0) return false;
+	if ((dmgType & 0x200008) != 0) return true;
+	local w = (weapon != null && typeof(weapon) == "string") ? weapon.tolower() : "";
+	return (w == "entityflame" || w == "inferno" || w == "fire_cracker_blast" || w == "molotov");
+};
+
+::AAA_DmgHud.CanHeadshotDamage <- function(dmgType, weapon = "", amt = 1)
+{
+	local self = ::AAA_DmgHud;
+	if (amt <= 0) return false;
+	if (self.IsFireDotDamage(dmgType, weapon)) return false;
+	local isBullet = ((dmgType & 0x20000002) != 0);
+	if (!isBullet && (dmgType & 0x10200048) != 0) return false;
+	local w = (weapon != null && typeof(weapon) == "string") ? weapon.tolower() : "";
+	if (w == "entityflame" || w == "inferno" || w == "fire_cracker_blast" || w == "molotov" || w == "pipe_bomb" || w == "propanecanister" || w == "oxygentank" || w == "gascan" || w == "grenade_launcher_projectile") return false;
+	return true;
+};
+
 ::AAA_DmgHud.OnGameEvent_infected_hurt <- function(params)
 {
 	local self = ::AAA_DmgHud;
@@ -2274,7 +2314,8 @@ else
 	if (!self.IsHumanSurvivor(attacker)) return;
 
 	local dmgType = ("type" in params) ? params.type : 0;
-	local isFireDot = ((dmgType & 0x200008) != 0 && (dmgType & 0x20000002) == 0);
+	local weapon = ("weapon" in params && params.weapon != null) ? params.weapon : "";
+	local isFireDot = self.IsFireDotDamage(dmgType, weapon);
 	if (self.CFG.ignore_fire_dot && isFireDot) return;
 	if (self.CFG.ignore_shove && self.IsShoveDamage(attacker, dmgType)) return;
 
@@ -2307,7 +2348,7 @@ else
 	}
 
 	local hg = ("hitgroup" in params) ? params.hitgroup : 0;
-	local isHs = (hg == 1);
+	local isHs = (hg == 1) && self.CanHeadshotDamage(dmgType, weapon, amt);
 
 	// Common Infected headshots skip z_non_head_damage_factor and emit un-multiplied bullet damage
 	// before instant-kill decapitation (e.g. Pistol reports 36 instead of 4x headshot 144).
@@ -2321,6 +2362,10 @@ else
 	{
 		if (st.hsVictims.len() > 256) st.hsVictims = {};
 		st.hsVictims[entIdx] <- true;
+	}
+	else if (entIdx > 0 && (entIdx in st.hsVictims))
+	{
+		delete st.hsVictims[entIdx];
 	}
 	if (entIdx > 0) st.pendingTargetKey = entIdx;
 
@@ -2356,7 +2401,8 @@ else
 	if (victim.GetZombieType() == 8 && victim.IsIncapacitated()) return;
 
 	local dmgType = ("type" in params) ? params.type : 0;
-	local isFireDot = ((dmgType & 0x200008) != 0 && (dmgType & 0x20000002) == 0);
+	local weapon = ("weapon" in params && params.weapon != null) ? params.weapon : "";
+	local isFireDot = self.IsFireDotDamage(dmgType, weapon);
 	if (self.CFG.ignore_fire_dot && isFireDot) return;
 	if (self.CFG.ignore_shove && self.IsShoveDamage(attacker, dmgType)) return;
 
@@ -2373,11 +2419,15 @@ else
 	}
 
 	local hg = ("hitgroup" in params) ? params.hitgroup : 0;
-	local isHs = (hg == 1);
+	local isHs = (hg == 1) && self.CanHeadshotDamage(dmgType, weapon, amt);
 	if (isHs)
 	{
 		if (st.hsVictims.len() > 256) st.hsVictims = {};
 		st.hsVictims[vIdx] <- true;
+	}
+	else if (vIdx in st.hsVictims)
+	{
+		delete st.hsVictims[vIdx];
 	}
 
 	local pos = self.GetEntityWorldAnchor(victim);
@@ -2572,7 +2622,10 @@ else
 
 	local vIdx = victim.GetEntityIndex();
 	local st = self.GetPlayerState(attacker);
-	local isHs = (NetProps.GetPropInt(victim, "m_LastHitGroup") == 1) || (vIdx in st.hsVictims);
+	local weapon = ("weapon" in params && params.weapon != null) ? params.weapon : "";
+	local dmgType = ("type" in params) ? params.type : 0;
+	local canHs = self.CanHeadshotDamage(dmgType, weapon, 1);
+	local isHs = canHs && ((NetProps.GetPropInt(victim, "m_LastHitGroup") == 1) || (vIdx in st.hsVictims));
 	self.RecordBossKill(attacker, victim, vIdx, isHs);
 };
 
@@ -2584,7 +2637,10 @@ else
 	local attacker = GetPlayerFromUserID(params.attacker);
 	if (!self.IsHumanSurvivor(attacker)) return;
 
-	local isHs = ("headshot" in params) && (params.headshot == true || params.headshot == 1);
+	local weapon = ("weapon" in params && params.weapon != null) ? params.weapon : "";
+	local dmgType = ("type" in params) ? params.type : 0;
+	local canHs = self.CanHeadshotDamage(dmgType, weapon, 1);
+	local isHs = canHs && ("headshot" in params) && (params.headshot == true || params.headshot == 1);
 	if ("userid" in params && params.userid != null && params.userid > 0)
 	{
 		local victim = GetPlayerFromUserID(params.userid);
@@ -2592,7 +2648,7 @@ else
 		local vIdx = victim.GetEntityIndex();
 		if (victim.GetZombieType() == 8)
 		{
-			if (!isHs) isHs = (NetProps.GetPropInt(victim, "m_LastHitGroup") == 1);
+			if (!isHs && canHs) isHs = (NetProps.GetPropInt(victim, "m_LastHitGroup") == 1);
 			self.RecordBossKill(attacker, victim, vIdx, isHs);
 			return;
 		}
@@ -2600,7 +2656,7 @@ else
 		local st = self.GetPlayerState(attacker);
 		local pos = self.GetEntityWorldAnchor(victim);
 		if (pos != null) st.pendingTargetPos = pos;
-		if (!isHs && vIdx > 0 && (vIdx in st.hsVictims)) isHs = true;
+		if (!isHs && canHs && vIdx > 0 && (vIdx in st.hsVictims)) isHs = true;
 		if (vIdx > 0 && (vIdx in st.hsVictims)) delete st.hsVictims[vIdx];
 		if (vIdx > 0 && (vIdx in self._maxHpCache)) delete self._maxHpCache[vIdx];
 
@@ -2820,21 +2876,29 @@ else
 	return 6;
 };
 
-::AAA_DmgHud.NormalizeAudioVol <- function(v, fallback = 100)
+::AAA_DmgHud.NormalizeAudioVol <- function(v, fallback = 50)
 {
 	local iv = fallback;
 	try { iv = v.tointeger(); } catch (e) { iv = fallback; }
-	if (iv == 25 || iv == 50 || iv == 75 || iv == 100) return iv;
+	if (iv == 0 || iv == 25 || iv == 50 || iv == 75 || iv == 100) return iv;
 	return fallback;
 };
 
-::AAA_DmgHud.NextAudioVol <- function(v, fallback = 100)
+::AAA_DmgHud.NextAudioVol <- function(v, fallback = 50)
 {
 	local cur = ::AAA_DmgHud.NormalizeAudioVol(v, fallback);
-	if (cur == 100) return 75;
-	if (cur == 75) return 50;
-	if (cur == 50) return 25;
-	return 100;
+	if (cur == 0) return 25;
+	if (cur == 25) return 50;
+	if (cur == 50) return 75;
+	if (cur == 75) return 100;
+	return 0;
+};
+
+::AAA_DmgHud.FormatVolLabel <- function(v, lang)
+{
+	local iv = ::AAA_DmgHud.NormalizeAudioVol(v, 50);
+	if (iv <= 0) return (lang == "cn") ? "关(0%)" : "OFF(0%)";
+	return format("%d%%", iv);
 };
 
 ::AAA_DmgHud.GetPosLabel <- function(pos, lang)
@@ -2900,23 +2964,20 @@ else
 		local d = self.CFG.enabled ? 1 : 0;
 		local h = self.CFG.hud_enabled ? 1 : 0;
 		local m = (hasHm && rt.AAA_Hitmarker.CFG.enabled) ? 1 : 0;
-		local s = (hasHm && rt.AAA_Hitmarker.CFG.enable_sound) ? 1 : 0;
-		return format("DmgHud1_%s_%d%d%d%d", tag, d, h, m, s);
+		return format("DmgHud1_%s_%d%d%d", tag, d, h, m);
 	}
 	if (page == "2" || page == "sw2")
 	{
-		local c = self.CFG.show_common_dmg ? 1 : 0;
 		local r = self.CFG.show_target_hp ? 1 : 0;
 		local f = (!self.CFG.ignore_fire_dot && (!hasHm || !rt.AAA_Hitmarker.CFG.ignore_fire_dot)) ? 1 : 0;
-		return format("DmgHud2_%s_%d%d%d", tag, c, r, f);
+		return format("DmgHud2_%s_%d%d", tag, r, f);
 	}
 	if (page == "audio" || page == "sfx" || page == "vol")
 	{
-		local hs = (hasHm && rt.AAA_Hitmarker.CFG.enable_sound) ? 1 : 0;
-		local hv = self.NormalizeAudioVol((hasHm && ("sound_volume" in rt.AAA_Hitmarker.CFG)) ? rt.AAA_Hitmarker.CFG.sound_volume : self.CFG.hm_vol);
-		local us = self.CFG.ui_sfx ? 1 : 0;
+		local hv = self.NormalizeAudioVol((hasHm && ("sound_volume" in rt.AAA_Hitmarker.CFG)) ? rt.AAA_Hitmarker.CFG.sound_volume : self.CFG.hm_vol, 50);
+		if (hasHm && !rt.AAA_Hitmarker.CFG.enable_sound) hv = 0;
 		local uv = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
-		return format("DmgHudAud_%s_%d_%d_%d_%d", tag, hs, hv, us, uv);
+		return format("DmgHudAud_%s_%d_%d", tag, hv, uv);
 	}
 	if (page == "style")
 	{
@@ -2963,70 +3024,62 @@ else
 	self.EnsureHitmarkerLoaded();
 	local hasHm = ("AAA_Hitmarker" in rt) && ("CFG" in rt.AAA_Hitmarker);
 	local fireOn = (!self.CFG.ignore_fire_dot && (!hasHm || !rt.AAA_Hitmarker.CFG.ignore_fire_dot));
-	local hmVol = self.NormalizeAudioVol((hasHm && ("sound_volume" in rt.AAA_Hitmarker.CFG)) ? rt.AAA_Hitmarker.CFG.sound_volume : self.CFG.hm_vol);
+	local hmVol = self.NormalizeAudioVol((hasHm && ("sound_volume" in rt.AAA_Hitmarker.CFG)) ? rt.AAA_Hitmarker.CFG.sound_volume : self.CFG.hm_vol, 50);
+	if (hasHm && !rt.AAA_Hitmarker.CFG.enable_sound) hmVol = 0;
 	local uiVol = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
 	if (lang == "cn")
 	{
 		local onS = "开";
 		local offS = "关";
 		local hmS = hasHm ? (rt.AAA_Hitmarker.CFG.enabled ? onS : offS) : "未加载";
-		local sfxS = hasHm ? (rt.AAA_Hitmarker.CFG.enable_sound ? onS : offS) : "未加载";
-		local uiS = self.CFG.ui_sfx ? onS : offS;
 		local hdr = (notice != "")
 			? ("[伤害HUD] " + notice + " (30s内输数字继续 / q退出)")
 			: "=== [伤害HUD] 设置菜单 (按Y输数字, 切英文打 12 或 !dmghud en) ===";
 		ClientPrint(p, 5, hdr);
-		ClientPrint(p, 5, format("[1] 3D飘字:%s  [2] 普感:%s  [3] 血环:%s  [4] 计数栏:%s",
+		ClientPrint(p, 5, format("[1] 3D飘字:%s  [3] 血环:%s  [4] 计数栏:%s  [9] 打击X:%s",
 			self.CFG.enabled ? onS : offS,
-			self.CFG.show_common_dmg ? onS : offS,
 			self.CFG.show_target_hp ? onS : offS,
-			self.CFG.hud_enabled ? onS : offS));
+			self.CFG.hud_enabled ? onS : offS,
+			hmS));
 		ClientPrint(p, 5, format("[5] 描边:%s  [6] 字号:%s  [7] 位置:%s  [8] 大小:%s",
 			self.GetOutlineLabel(self.GetStyle(), "cn"),
 			self.GetSizeLabel(self.CFG.size_bias, "cn"),
 			self.GetPosLabel(self.CFG.hud_pos, "cn"),
 			self.NormalizeHudScale(self.CFG.hud_scale)));
-		ClientPrint(p, 5, format("[9] 打击X:%s  [10] 火烧:%s  [13] 打击音:%s(%d%%)  [14] 调音量",
-			hmS,
+		ClientPrint(p, 5, format("[10] 火烧:%s  [13] 打击音量:%s  [14] 菜单音量:%s",
 			fireOn ? onS : offS,
-			sfxS,
-			hmVol));
-		ClientPrint(p, 5, format("[15] 菜单音:%s(%d%%)  [16] 调音量  [12] English  [0] 清零  [q] 退出",
-			uiS,
-			uiVol));
+			self.FormatVolLabel(hmVol, "cn"),
+			self.FormatVolLabel(uiVol, "cn")));
+		ClientPrint(p, 5, "[12] English  [0] 清零  [q] 退出");
 		return;
 	}
 	local hmOn = hasHm ? (rt.AAA_Hitmarker.CFG.enabled ? "ON" : "OFF") : "N/A";
-	local sfxOn = hasHm ? (rt.AAA_Hitmarker.CFG.enable_sound ? "ON" : "OFF") : "N/A";
-	local uiOn = self.CFG.ui_sfx ? "ON" : "OFF";
 	local hdrEn = (notice != "")
 		? ("[DmgHUD] " + notice + " (type # within 30s / q to exit)")
 		: "=== [DmgHUD] Settings (Press Y + #, Chinese: 12 or !dmghud cn) ===";
 	ClientPrint(p, 5, hdrEn);
-	ClientPrint(p, 5, format("[1] 3D Dmg:%s  [2] Common:%s  [3] HP Ring:%s  [4] Kill HUD:%s",
+	ClientPrint(p, 5, format("[1] 3D Dmg:%s  [3] HP Ring:%s  [4] Kill HUD:%s  [9] Hit X:%s",
 		self.CFG.enabled ? "ON" : "OFF",
-		self.CFG.show_common_dmg ? "ON" : "OFF",
 		self.CFG.show_target_hp ? "ON" : "OFF",
-		self.CFG.hud_enabled ? "ON" : "OFF"));
+		self.CFG.hud_enabled ? "ON" : "OFF",
+		hmOn));
 	ClientPrint(p, 5, format("[5] Outline:%s  [6] Size:%s  [7] Pos:%s  [8] Scale:%s",
 		self.GetOutlineLabel(self.GetStyle(), "en"),
 		self.GetSizeLabel(self.CFG.size_bias, "en"),
 		self.GetPosLabel(self.CFG.hud_pos, "en"),
 		self.NormalizeHudScale(self.CFG.hud_scale)));
-	ClientPrint(p, 5, format("[9] Hit X:%s  [10] Fire:%s  [13] Hit SFX:%s(%d%%)  [14] Vol",
-		hmOn,
+	ClientPrint(p, 5, format("[10] Fire:%s  [13] Hit Vol:%s  [14] UI Vol:%s",
 		fireOn ? "ON" : "OFF",
-		sfxOn,
-		hmVol));
-	ClientPrint(p, 5, format("[15] UI SFX:%s(%d%%)  [16] Vol  [12] 中文  [0] Reset  [q] Exit",
-		uiOn,
-		uiVol));
+		self.FormatVolLabel(hmVol, "en"),
+		self.FormatVolLabel(uiVol, "en")));
+	ClientPrint(p, 5, "[12] 中文  [0] Reset  [q] Exit");
 };
 
 ::AAA_DmgHud.ResolveUiSfxPath <- function(kind = "nav", volOverride = null)
 {
 	local self = ::AAA_DmgHud;
 	local v = self.NormalizeAudioVol((volOverride != null) ? volOverride : self.CFG.ui_vol, 50);
+	if (v <= 0) return null;
 	local sub = (v == 100) ? "" : ("v" + v + "/");
 	local fn = (kind in self.UI_SFX_FILES) ? self.UI_SFX_FILES[kind] : self.UI_SFX_FILES.nav;
 	return "ui/aaa_dmg_hud/" + sub + fn;
@@ -3036,11 +3089,13 @@ else
 {
 	local self = ::AAA_DmgHud;
 	local v = self.NormalizeAudioVol((volOverride != null) ? volOverride : self.CFG.ui_vol, 50);
+	if (v <= 0) return;
 	local vKey = "" + v;
 	if ((vKey in self._uiSfxPrecachedVols) && self._uiSfxPrecachedVols[vKey]) return;
 	foreach (k, _ in self.UI_SFX_FILES)
 	{
 		local snd = self.ResolveUiSfxPath(k, v);
+		if (snd == null) continue;
 		try
 		{
 			if (!IsSoundPrecached(snd)) PrecacheSound(snd);
@@ -3060,22 +3115,24 @@ else
 	if (kind == "none" || kind == "") return;
 	if (kind == "hm_preview")
 	{
+		local hv = self.NormalizeAudioVol(self.CFG.hm_vol, 50);
+		if (hv <= 0) return;
 		local rt = getroottable();
 		self.EnsureHitmarkerLoaded();
-		if (("AAA_Hitmarker" in rt) && ("NextSoundPath" in rt.AAA_Hitmarker))
+		if (("AAA_Hitmarker" in rt) && ("BuildPlayCmd" in rt.AAA_Hitmarker))
 		{
-			local hmSnd = rt.AAA_Hitmarker.NextSoundPath("body", self.CFG.hm_vol);
-			self.SendClientCmd(p, "playgamesound " + hmSnd + ";", 0.0);
+			local playCmd = rt.AAA_Hitmarker.BuildPlayCmd("body", hv);
+			if (playCmd != "") self.SendClientCmd(p, playCmd, 0.0);
 			return;
 		}
 		kind = "on";
 	}
-	local forcePreview = (kind == "ui_preview");
-	if (!forcePreview && !self.CFG.ui_sfx) return;
-	local effKind = forcePreview ? "tick" : kind;
-	self.PrecacheUiSfx();
-	local snd = self.ResolveUiSfxPath(effKind);
-	self.SendClientCmd(p, "playgamesound " + snd + ";", 0.0);
+	local uv = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
+	if (uv <= 0) return;
+	local effKind = (kind == "ui_preview") ? "tick" : kind;
+	self.PrecacheUiSfx(uv);
+	local snd = self.ResolveUiSfxPath(effKind, uv);
+	if (snd != null) self.SendClientCmd(p, "playgamesound " + snd + ";", 0.0);
 };
 
 ::AAA_DmgHud.ApplyMenuAction <- function(p, choice, lang = "cn")
@@ -3105,12 +3162,6 @@ else
 			self.EnsureWarmPool(16, 6);
 		}
 		notice = (isCn ? "3D 伤害飘字 -> " : "3D Damage -> ") + onOff(self.CFG.enabled, isCn);
-	}
-	else if (choice == "2")
-	{
-		self.CFG.show_common_dmg = !self.CFG.show_common_dmg;
-		self._lastUiSfx = self.CFG.show_common_dmg ? "on" : "off";
-		notice = (isCn ? "普感伤害飘字 -> " : "Common Damage -> ") + onOff(self.CFG.show_common_dmg, isCn);
 	}
 	else if (choice == "3")
 	{
@@ -3264,59 +3315,54 @@ else
 			notice = isCn ? "打击反馈模块未加载" : "Hitmarker module not loaded";
 		}
 	}
-	else if (choice == "13" || choice == "hmsfx" || choice == "sfx" || choice == "sound")
+	else if (choice == "13" || choice == "hmvol" || choice == "hmvol_0" || choice == "hmvol_25" || choice == "hmvol_50" || choice == "hmvol_75" || choice == "hmvol_100")
 	{
 		self.EnsureHitmarkerLoaded();
-		if (("AAA_Hitmarker" in rt) && ("CFG" in rt.AAA_Hitmarker))
-		{
-			local hm = rt.AAA_Hitmarker;
-			hm.CFG.enable_sound = !hm.CFG.enable_sound;
-			self.CFG.hm_sound = hm.CFG.enable_sound;
-			self._lastUiSfx = hm.CFG.enable_sound ? "hm_preview" : "off";
-			notice = (isCn ? "打击反馈音效 -> " : "Hitmarker SFX -> ") + onOff(hm.CFG.enable_sound, isCn);
-		}
-		else
-		{
-			notice = isCn ? "打击反馈模块未加载" : "Hitmarker module not loaded";
-		}
-	}
-	else if (choice == "14" || choice == "hmvol" || choice == "hmvol_100" || choice == "hmvol_75" || choice == "hmvol_50" || choice == "hmvol_25")
-	{
-		self.EnsureHitmarkerLoaded();
-		local nxtV = (choice == "14" || choice == "hmvol") ? self.NextAudioVol(self.CFG.hm_vol) : self.NormalizeAudioVol(choice.slice(6));
+		local nxtV = (choice == "13" || choice == "hmvol") ? self.NextAudioVol(self.CFG.hm_vol, 50) : self.NormalizeAudioVol(choice.slice(6), 50);
 		self.CFG.hm_vol = nxtV;
-		if (("AAA_Hitmarker" in rt) && ("CFG" in rt.AAA_Hitmarker))
-		{
-			rt.AAA_Hitmarker.CFG.sound_volume <- nxtV;
-		}
-		self._lastUiSfx = "hm_preview";
-		local muteTip = (!self.CFG.hm_sound) ? (isCn ? " (当前已静音)" : " (currently muted)") : "";
-		notice = format((isCn ? "打击反馈音量 -> %d%%%s" : "Hitmarker Volume -> %d%%%s"), nxtV, muteTip);
+		self.CFG.hm_sound = (nxtV > 0);
+		self.ApplyHitmarkerPrefs();
+		self._lastUiSfx = (nxtV > 0) ? "hm_preview" : "none";
+		notice = (isCn ? "打击音效音量 -> " : "Hitmarker Volume -> ") + self.FormatVolLabel(nxtV, lang);
+	}
+	else if (choice == "hmsfx" || choice == "sfx" || choice == "sound")
+	{
+		self.EnsureHitmarkerLoaded();
+		local curV = self.NormalizeAudioVol(self.CFG.hm_vol, 50);
+		local nxtV = (curV > 0) ? 0 : 50;
+		self.CFG.hm_vol = nxtV;
+		self.CFG.hm_sound = (nxtV > 0);
+		self.ApplyHitmarkerPrefs();
+		self._lastUiSfx = (nxtV > 0) ? "hm_preview" : "none";
+		notice = (isCn ? "打击音效音量 -> " : "Hitmarker Volume -> ") + self.FormatVolLabel(nxtV, lang);
+	}
+	else if (choice == "14" || choice == "16" || choice == "uivol" || choice == "menuvol" || choice == "uivol_0" || choice == "uivol_25" || choice == "uivol_50" || choice == "uivol_75" || choice == "uivol_100")
+	{
+		local nxtUv = (choice == "14" || choice == "16" || choice == "uivol" || choice == "menuvol") ? self.NextAudioVol(self.CFG.ui_vol, 50) : self.NormalizeAudioVol(choice.slice(6), 50);
+		self.CFG.ui_vol = nxtUv;
+		self.CFG.ui_sfx = (nxtUv > 0);
+		self._lastUiSfx = (nxtUv > 0) ? "ui_preview" : "none";
+		notice = (isCn ? "菜单按键音量 -> " : "Menu UI Volume -> ") + self.FormatVolLabel(nxtUv, lang);
 	}
 	else if (choice == "15" || choice == "uisfx" || choice == "menusfx")
 	{
-		self.CFG.ui_sfx = !self.CFG.ui_sfx;
-		self._lastUiSfx = self.CFG.ui_sfx ? "on" : "none";
-		notice = (isCn ? "菜单按键音效 -> " : "Menu UI SFX -> ") + onOff(self.CFG.ui_sfx, isCn);
-	}
-	else if (choice == "16" || choice == "uivol" || choice == "menuvol" || choice == "uivol_100" || choice == "uivol_75" || choice == "uivol_50" || choice == "uivol_25")
-	{
-		local nxtUv = (choice == "16" || choice == "uivol" || choice == "menuvol") ? self.NextAudioVol(self.CFG.ui_vol, 50) : self.NormalizeAudioVol(choice.slice(6), 50);
+		local curUv = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
+		local nxtUv = (curUv > 0) ? 0 : 50;
 		self.CFG.ui_vol = nxtUv;
-		self._lastUiSfx = "ui_preview";
-		local uiMuteTip = (!self.CFG.ui_sfx) ? (isCn ? " (当前已静音)" : " (currently muted)") : "";
-		notice = format((isCn ? "菜单按键音量 -> %d%%%s" : "Menu UI Volume -> %d%%%s"), nxtUv, uiMuteTip);
+		self.CFG.ui_sfx = (nxtUv > 0);
+		self._lastUiSfx = (nxtUv > 0) ? "ui_preview" : "none";
+		notice = (isCn ? "菜单按键音量 -> " : "Menu UI Volume -> ") + self.FormatVolLabel(nxtUv, lang);
 	}
 	else if (choice == "audio_default")
 	{
 		self.EnsureHitmarkerLoaded();
+		self.CFG.hm_vol = 50;
 		self.CFG.hm_sound = true;
-		self.CFG.hm_vol = 100;
-		self.CFG.ui_sfx = true;
 		self.CFG.ui_vol = 50;
+		self.CFG.ui_sfx = true;
 		self.ApplyHitmarkerPrefs();
 		self._lastUiSfx = "reset";
-		notice = isCn ? "音效与音量已恢复默认 (全开 / 打击 100% / 菜单 50%)" : "Audio & Volume reset to default (All ON / Hit 100% / Menu 50%)";
+		notice = isCn ? "音效与音量已恢复默认 (打击 50% / 菜单 50%)" : "Audio & Volume reset to default (Hit 50% / Menu 50%)";
 	}
 	else if (choice == "10")
 	{
@@ -3356,16 +3402,14 @@ else
 		self.CFG.enabled = true;
 		self.CFG.hud_enabled = true;
 		self.CFG.hm_enabled = true;
-		self.CFG.hm_sound = true;
 		if (("AAA_Hitmarker" in rt) && ("CFG" in rt.AAA_Hitmarker))
 		{
 			rt.AAA_Hitmarker.CFG.enabled = true;
-			rt.AAA_Hitmarker.CFG.enable_sound = true;
 		}
 		self._lastUiSfx = "reset";
 		self.EnsureWarmPool(16, 6);
 		self.UpdateScriptedHud(true);
-		notice = isCn ? "核心开关已恢复默认 (飘字 / 计数栏 / 打击反馈 / 音效 全开)" : "Core toggles reset to default (All ON)";
+		notice = isCn ? "核心开关已恢复默认 (飘字 / 计数栏 / 打击反馈 全开)" : "Core toggles reset to default (All ON)";
 	}
 	else if (choice == "detail_default")
 	{
@@ -3378,7 +3422,7 @@ else
 			rt.AAA_Hitmarker.CFG.ignore_fire_dot = false;
 		}
 		self._lastUiSfx = "reset";
-		notice = isCn ? "细节开关已恢复默认 (普感 / 血环 / 火烧 全开)" : "Detail toggles reset to default (All ON)";
+		notice = isCn ? "细节开关已恢复默认 (血环 / 火烧 全开)" : "Detail toggles reset to default (All ON)";
 	}
 	else if (choice == "toggles_default")
 	{
@@ -3390,25 +3434,26 @@ else
 		self.CFG.ignore_fire_dot = false;
 		self.CFG.hm_enabled = true;
 		self.CFG.hm_sound = true;
-		self.CFG.hm_vol = 100;
+		self.CFG.hm_vol = 50;
 		self.CFG.ui_sfx = true;
 		self.CFG.ui_vol = 50;
 		self.ApplyHitmarkerPrefs();
 		self._lastUiSfx = "reset";
 		self.EnsureWarmPool(16, 6);
 		self.UpdateScriptedHud(true);
-		notice = isCn ? "全部功能开关与音量已恢复默认 (全开 / 打击 100% / 菜单 50%)" : "All toggles & volumes reset to default (All ON / Hit 100% / Menu 50%)";
+		notice = isCn ? "全部功能开关与音量已恢复默认 (全开 / 50%)" : "All toggles & volumes reset to default (All ON / 50%)";
 	}
 	else if (choice == "status")
 	{
 		self.EnsureHitmarkerLoaded();
 		local hasHm = ("AAA_Hitmarker" in rt) && ("CFG" in rt.AAA_Hitmarker);
 		local fireOn = (!self.CFG.ignore_fire_dot && (!hasHm || !rt.AAA_Hitmarker.CFG.ignore_fire_dot));
+		local hmVol = self.NormalizeAudioVol((hasHm && ("sound_volume" in rt.AAA_Hitmarker.CFG)) ? rt.AAA_Hitmarker.CFG.sound_volume : self.CFG.hm_vol, 50);
+		if (hasHm && !rt.AAA_Hitmarker.CFG.enable_sound) hmVol = 0;
 		if (isCn)
 		{
-			notice = format("飘字:%s 普感:%s 血环:%s 计数栏:%s(%s/%s) 描边:%s 字号:%s 打击反馈:%s 音效:%s 火烧:%s | 本局击杀:%d",
+			notice = format("飘字:%s 血环:%s 计数栏:%s(%s/%s) 描边:%s 字号:%s 打击反馈:%s 打击音量:%s 菜单音量:%s 火烧:%s | 本局击杀:%d",
 				onOff(self.CFG.enabled, true),
-				onOff(self.CFG.show_common_dmg, true),
 				onOff(self.CFG.show_target_hp, true),
 				onOff(self.CFG.hud_enabled, true),
 				self.GetPosLabel(self.CFG.hud_pos, "cn"),
@@ -3416,15 +3461,15 @@ else
 				self.GetOutlineLabel(self.GetStyle(), "cn"),
 				self.GetSizeLabel(self.CFG.size_bias, "cn"),
 				hasHm ? onOff(rt.AAA_Hitmarker.CFG.enabled, true) : "未加载",
-				hasHm ? onOff(rt.AAA_Hitmarker.CFG.enable_sound, true) : "未加载",
+				self.FormatVolLabel(hmVol, "cn"),
+				self.FormatVolLabel(self.CFG.ui_vol, "cn"),
 				onOff(fireOn, true),
 				st.kills);
 		}
 		else
 		{
-			notice = format("Dmg:%s CI:%s HP:%s HUD:%s(%s/%s) Out:%s Size:%s HM:%s SFX:%s Fire:%s | Kills:%d",
+			notice = format("Dmg:%s HP:%s HUD:%s(%s/%s) Out:%s Size:%s HM:%s HitVol:%s UIVol:%s Fire:%s | Kills:%d",
 				onOff(self.CFG.enabled, false),
-				onOff(self.CFG.show_common_dmg, false),
 				onOff(self.CFG.show_target_hp, false),
 				onOff(self.CFG.hud_enabled, false),
 				self.GetPosLabel(self.CFG.hud_pos, "en"),
@@ -3432,7 +3477,8 @@ else
 				self.GetOutlineLabel(self.GetStyle(), "en"),
 				self.GetSizeLabel(self.CFG.size_bias, "en"),
 				hasHm ? onOff(rt.AAA_Hitmarker.CFG.enabled, false) : "N/A",
-				hasHm ? onOff(rt.AAA_Hitmarker.CFG.enable_sound, false) : "N/A",
+				self.FormatVolLabel(hmVol, "en"),
+				self.FormatVolLabel(self.CFG.ui_vol, "en"),
 				onOff(fireOn, false),
 				st.kills);
 		}
@@ -3512,10 +3558,12 @@ else
 		}
 		self._menuLang[p.GetEntityIndex()] <- openLang;
 		local openMenu = self.ResolvePopupMenuName("main", openLang);
-		if (self.CFG.ui_sfx)
+		local uvOpen = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
+		if (uvOpen > 0)
 		{
-			self.PrecacheUiSfx();
-			self.SendClientCmd(p, "playgamesound " + self.ResolveUiSfxPath("nav") + ";show_menu " + openMenu + ";", 0.0);
+			self.PrecacheUiSfx(uvOpen);
+			local openSnd = self.ResolveUiSfxPath("nav", uvOpen);
+			self.SendClientCmd(p, (openSnd != null ? ("playgamesound " + openSnd + ";") : "") + "show_menu " + openMenu + ";", 0.0);
 		}
 		else
 		{
@@ -3655,7 +3703,7 @@ else
 		if (self.HandleMenuChoice(p, txt, curLang)) return;
 	}
 
-	if (txt == "!hmvol" || txt == "!hmvol 100" || txt == "!hmvol 75" || txt == "!hmvol 50" || txt == "!hmvol 25")
+	if (txt == "!hmvol" || txt == "!hmvol 100" || txt == "!hmvol 75" || txt == "!hmvol 50" || txt == "!hmvol 25" || txt == "!hmvol 0")
 	{
 		local actV = (txt == "!hmvol") ? "hmvol" : ("hmvol_" + strip(txt.slice(7)));
 		local msgV = self.ApplyMenuAction(p, actV, self.CFG.menu_lang);
@@ -3676,13 +3724,14 @@ else
 		}
 		return;
 	}
-	if (txt == "!uivol" || txt == "!menuvol" || txt == "!uivol 100" || txt == "!uivol 75" || txt == "!uivol 50" || txt == "!uivol 25" || txt == "!menuvol 100" || txt == "!menuvol 75" || txt == "!menuvol 50" || txt == "!menuvol 25")
+	if (txt == "!uivol" || txt == "!menuvol" || txt == "!uivol 100" || txt == "!uivol 75" || txt == "!uivol 50" || txt == "!uivol 25" || txt == "!uivol 0" || txt == "!menuvol 100" || txt == "!menuvol 75" || txt == "!menuvol 50" || txt == "!menuvol 25" || txt == "!menuvol 0")
 	{
 		local actU = "uivol";
 		if (txt.find(" 100") != null) actU = "uivol_100";
 		else if (txt.find(" 75") != null) actU = "uivol_75";
 		else if (txt.find(" 50") != null) actU = "uivol_50";
 		else if (txt.find(" 25") != null) actU = "uivol_25";
+		else if (txt.find(" 0") != null) actU = "uivol_0";
 		local msgUv = self.ApplyMenuAction(p, actU, self.CFG.menu_lang);
 		if (msgUv != "")
 		{
@@ -3729,18 +3778,6 @@ else
 		self.EnsureWarmPool(16, 6);
 		self.SavePrefsToDisk();
 		ClientPrint(p, 5, "[DmgHud] 已开启 3D 伤害与击杀飘字 (已永久保存)");
-	}
-	else if (txt == "!dmg common on")
-	{
-		self.CFG.show_common_dmg = true;
-		self.SavePrefsToDisk();
-		ClientPrint(p, 5, "[DmgHud] 已开启普感伤害飘字 (已永久保存)");
-	}
-	else if (txt == "!dmg common off")
-	{
-		self.CFG.show_common_dmg = false;
-		self.SavePrefsToDisk();
-		ClientPrint(p, 5, "[DmgHud] 仅显示特感伤害 + 全击杀 +1 飘字 (已永久保存)");
 	}
 	else if (txt == "!dmg hp on")
 	{

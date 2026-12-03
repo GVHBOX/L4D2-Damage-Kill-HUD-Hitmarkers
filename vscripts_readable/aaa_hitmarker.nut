@@ -13,7 +13,7 @@ if (!("AAA_Hitmarker" in getroottable()))
 			enabled = true,
 			enable_visual = true,
 			enable_sound = true,
-			sound_volume = 100,
+			sound_volume = 50,
 			ignore_fire_dot = false,
 			fire_cooldown = 0.11,
 			ignore_shove = false,
@@ -88,7 +88,8 @@ if (!("AAA_Hitmarker" in getroottable()))
 }
 if (!("_precachedSounds" in ::AAA_Hitmarker)) ::AAA_Hitmarker._precachedSounds <- false;
 if (!("_precachedVols" in ::AAA_Hitmarker)) ::AAA_Hitmarker._precachedVols <- {};
-if (!("sound_volume" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.sound_volume <- 100;
+if (!("_prevSoundVol" in ::AAA_Hitmarker)) ::AAA_Hitmarker._prevSoundVol <- 50;
+if (!("sound_volume" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.sound_volume <- 50;
 if (!("snd_prefix" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.snd_prefix <- "loud/aaa_hitmarker";
 if (!("snd_body_files" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.snd_body_files <- [
 				"hm_body_3.mp3",
@@ -164,37 +165,52 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 
 ::AAA_Hitmarker.NormalizeVolume <- function(vol)
 {
-	local v = 100;
-	try { v = vol.tointeger(); } catch (e) { v = 100; }
-	if (v == 25 || v == 50 || v == 75 || v == 100) return v;
-	return 100;
+	local v = 50;
+	try { v = vol.tointeger(); } catch (e) { v = 50; }
+	if (v == 0 || v == 25 || v == 50 || v == 75 || v == 100) return v;
+	return 50;
 };
 
 ::AAA_Hitmarker.ResolveSoundPath <- function(fileName, volOverride = null)
 {
 	local self = ::AAA_Hitmarker;
 	local v = self.NormalizeVolume((volOverride != null) ? volOverride : self.CFG.sound_volume);
-	local sub = (v == 100) ? "" : ("v" + v + "/");
+	if (v <= 0) return null;
+	local sub = (v == 50 || v == 100) ? "" : ("v" + v + "/");
 	return self.CFG.snd_prefix + "/" + sub + fileName;
 };
 
 ::AAA_Hitmarker.NextSoundPath <- function(kind, volOverride = null)
 {
 	local self = ::AAA_Hitmarker;
-	self.PrecacheAudio(volOverride);
-	if (kind == "si") return self.ResolveSoundPath(self.CFG.snd_si_kill_file, volOverride);
-	if (kind == "head") return self.ResolveSoundPath(self.CFG.snd_head_file, volOverride);
+	local v = self.NormalizeVolume((volOverride != null) ? volOverride : self.CFG.sound_volume);
+	if (v <= 0) return null;
+	self.PrecacheAudio(v);
+	if (kind == "si") return self.ResolveSoundPath(self.CFG.snd_si_kill_file, v);
+	if (kind == "head") return self.ResolveSoundPath(self.CFG.snd_head_file, v);
 	local arr = self.CFG.snd_body_files;
 	local idx = self._sndIdx.body % arr.len();
 	self._sndIdx.body = (idx + 1) % arr.len();
-	return self.ResolveSoundPath(arr[idx], volOverride);
+	return self.ResolveSoundPath(arr[idx], v);
+};
+
+::AAA_Hitmarker.BuildPlayCmd <- function(kind, volOverride = null)
+{
+	local self = ::AAA_Hitmarker;
+	local v = self.NormalizeVolume((volOverride != null) ? volOverride : self.CFG.sound_volume);
+	if (v <= 0) return "";
+	local sndPath = self.NextSoundPath(kind, v);
+	if (sndPath == null) return "";
+	if (v >= 75) return "playgamesound " + sndPath + ";playgamesound " + sndPath + ";";
+	return "playgamesound " + sndPath + ";";
 };
 
 ::AAA_Hitmarker.PrecacheAudio <- function(volOverride = null)
 {
 	local self = ::AAA_Hitmarker;
 	local v = self.NormalizeVolume((volOverride != null) ? volOverride : self.CFG.sound_volume);
-	local vKey = "" + v;
+	if (v <= 0) return;
+	local vKey = (v == 50 || v == 100) ? "base" : ("v" + v);
 	if ((vKey in self._precachedVols) && self._precachedVols[vKey]) return;
 	local files = clone self.CFG.snd_body_files;
 	files.append(self.CFG.snd_head_file);
@@ -202,6 +218,7 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 	foreach (fn in files)
 	{
 		local snd = self.ResolveSoundPath(fn, v);
+		if (snd == null) continue;
 		try
 		{
 			if (!IsSoundPrecached(snd)) PrecacheSound(snd);
@@ -272,15 +289,16 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 		}
 	}
 
-	if (self.CFG.enable_sound)
+	local effVol = self.NormalizeVolume(self.CFG.sound_volume);
+	if (self.CFG.enable_sound && effVol > 0)
 	{
-		local sndPath = null;
+		local sndKind = null;
 		if (tier == self.TIERS.SI_KILL || isSpecialKill)
 		{
 			if ((now - self._lastKillSnd) >= 0.055)
 			{
 				self._lastKillSnd = now;
-				sndPath = self.NextSoundPath("si");
+				sndKind = "si";
 			}
 		}
 		else if (tier == self.TIERS.HEAD || isHeadshot)
@@ -288,18 +306,22 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 			if ((now - self._lastHeadSnd) >= 0.045)
 			{
 				self._lastHeadSnd = now;
-				sndPath = self.NextSoundPath("head");
+				sndKind = "head";
 			}
 		}
 		else if ((now - self._lastBodySnd) >= self.CFG.sound_cooldown)
 		{
 			self._lastBodySnd = now;
-			sndPath = self.NextSoundPath("body");
+			sndKind = "body";
 		}
-		if (sndPath != null)
+		if (sndKind != null)
 		{
-			self._dbgSnd += 1;
-			cmd += ("playgamesound " + sndPath + ";");
+			local playCmd = self.BuildPlayCmd(sndKind, effVol);
+			if (playCmd != "")
+			{
+				self._dbgSnd += 1;
+				cmd += playCmd;
+			}
 		}
 	}
 
@@ -359,16 +381,31 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 	return true;
 };
 
-::AAA_Hitmarker.IsFireDotDamage <- function(dmgType)
+::AAA_Hitmarker.IsFireDotDamage <- function(dmgType, weapon = "")
 {
-	return ((dmgType & 0x200008) != 0 && (dmgType & 0x20000002) == 0);
+	if ((dmgType & 0x20000002) != 0) return false;
+	if ((dmgType & 0x200008) != 0) return true;
+	local w = (weapon != null && typeof(weapon) == "string") ? weapon.tolower() : "";
+	return (w == "entityflame" || w == "inferno" || w == "fire_cracker_blast" || w == "molotov");
 };
 
-::AAA_Hitmarker.AllowHurtEvent <- function(attacker, dmgType)
+::AAA_Hitmarker.CanHeadshotDamage <- function(dmgType, weapon = "", amt = 1)
+{
+	local self = ::AAA_Hitmarker;
+	if (amt <= 0) return false;
+	if (self.IsFireDotDamage(dmgType, weapon)) return false;
+	local isBullet = ((dmgType & 0x20000002) != 0);
+	if (!isBullet && (dmgType & 0x10200048) != 0) return false;
+	local w = (weapon != null && typeof(weapon) == "string") ? weapon.tolower() : "";
+	if (w == "entityflame" || w == "inferno" || w == "fire_cracker_blast" || w == "molotov" || w == "pipe_bomb" || w == "propanecanister" || w == "oxygentank" || w == "gascan" || w == "grenade_launcher_projectile") return false;
+	return true;
+};
+
+::AAA_Hitmarker.AllowHurtEvent <- function(attacker, dmgType, weapon = "")
 {
 	local self = ::AAA_Hitmarker;
 	if (self.CFG.ignore_shove && self.IsShoveDamage(attacker, dmgType)) return false;
-	if (self.IsFireDotDamage(dmgType))
+	if (self.IsFireDotDamage(dmgType, weapon))
 	{
 		if (self.CFG.ignore_fire_dot)
 		{
@@ -393,13 +430,14 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 {
 	local self = ::AAA_Hitmarker;
 	local dmgType = ("type" in params) ? params.type : 0;
+	local weapon = ("weapon" in params && params.weapon != null) ? params.weapon : "";
 	local amt = (amtKey in params) ? params[amtKey] : 1;
 	// Allow shoves (DMG_CLUB 128) and CInferno fire ticks even when damage truncates to int 0
-	if (amt <= 0 && (dmgType & 128) == 0 && !self.IsFireDotDamage(dmgType)) return;
-	if (!self.AllowHurtEvent(attacker, dmgType)) return;
+	if (amt <= 0 && (dmgType & 128) == 0 && !self.IsFireDotDamage(dmgType, weapon)) return;
+	if (!self.AllowHurtEvent(attacker, dmgType, weapon)) return;
 
 	local hg = ("hitgroup" in params) ? params.hitgroup : 0;
-	local isHs = (hg == 1);
+	local isHs = (hg == 1) && self.CanHeadshotDamage(dmgType, weapon, amt);
 	self.QueueTrigger(attacker, isHs ? self.TIERS.HEAD : self.TIERS.BODY, isHs, false);
 };
 
@@ -485,7 +523,9 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 	if (!self.IsLocalHumanSurvivor(attacker)) return;
 	if (victim == null || !victim.IsValid() || victim.GetZombieType() != 8) return;
 
-	local isHs = NetProps.GetPropInt(victim, "m_LastHitGroup") == 1;
+	local weapon = ("weapon" in params && params.weapon != null) ? params.weapon : "";
+	local dmgType = ("type" in params) ? params.type : 0;
+	local isHs = self.CanHeadshotDamage(dmgType, weapon, 1) && (NetProps.GetPropInt(victim, "m_LastHitGroup") == 1);
 	self.QueueTrigger(attacker, self.TIERS.SI_KILL, isHs, true);
 };
 
@@ -585,14 +625,28 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 	}
 	else if (txt == "!hmsfx" || txt == "!hmsound")
 	{
-		self.CFG.enable_sound = !self.CFG.enable_sound;
-		self.SyncPrefsToDmgHud();
-		if (self.CFG.enable_sound)
+		local curV = self.NormalizeVolume(self.CFG.sound_volume);
+		if (self.CFG.enable_sound && curV > 0)
 		{
-			self.SendClientCmd(p, "playgamesound " + self.NextSoundPath("body") + ";", 0.0);
+			self._prevSoundVol <- curV;
+			self.CFG.sound_volume = 0;
+			self.CFG.enable_sound = false;
 		}
+		else
+		{
+			local restoreV = (("_prevSoundVol" in self) && self._prevSoundVol > 0) ? self.NormalizeVolume(self._prevSoundVol) : 50;
+			if (restoreV <= 0) restoreV = 50;
+			self.CFG.sound_volume = restoreV;
+			self.CFG.enable_sound = true;
+		}
+		self.SyncPrefsToDmgHud();
 		local vPct = self.NormalizeVolume(self.CFG.sound_volume);
-		ClientPrint(p, 5, self.CFG.enable_sound ? format("[Hitmarker v0.2.1] Hit SFX: ON (%d%%, saved)", vPct) : "[Hitmarker v0.2.1] Hit SFX: OFF (visual X kept, saved)");
+		if (self.CFG.enable_sound && vPct > 0)
+		{
+			local pCmd = self.BuildPlayCmd("body", vPct);
+			if (pCmd != "") self.SendClientCmd(p, pCmd, 0.0);
+		}
+		ClientPrint(p, 5, (self.CFG.enable_sound && vPct > 0) ? format("[Hitmarker v0.2.1] Hit SFX: ON (%d%%, saved)", vPct) : "[Hitmarker v0.2.1] Hit SFX: OFF (0%%, visual X kept, saved)");
 	}
 	else if (txt == "!hmfire")
 	{

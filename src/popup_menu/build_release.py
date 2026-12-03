@@ -124,67 +124,60 @@ def generate_dmghud_clientmenu_blocks() -> str:
             ],
         ))
 
-        # Core Toggles (Dmg, Bottom HUD, Hitmarker X, Hitmarker SFX | divider | 5 = << Back) — 2^4 = 16 states
+        # Core Toggles (Dmg, Bottom HUD, Hitmarker X, Reset Default | divider | 5 = << Back) — 2^3 = 8 states
         for d in (0, 1):
             for h in (0, 1):
                 for m in (0, 1):
-                    for s in (0, 1):
-                        name = f"DmgHud1_{tag}_{d}{h}{m}{s}"
-                        title = "核心开关" if is_cn else "Core Toggles"
-                        items = [
-                            ("1", f"scripted_user_func dh,1,1,{lang}",
-                             f"3D 伤害飘字  [{st(d)}]" if is_cn else f"3D Damage  [{st(d)}]"),
-                            ("2", f"scripted_user_func dh,4,1,{lang}",
-                             f"底部三色计数栏  [{st(h)}]" if is_cn else f"Bottom Kill HUD  [{st(h)}]"),
-                            ("3", f"scripted_user_func dh,9,1,{lang}",
-                             f"准星打击反馈 X  [{st(m)}]" if is_cn else f"Hitmarker X  [{st(m)}]"),
-                            ("4", f"scripted_user_func dh,13,1,{lang}",
-                             f"打击反馈音效  [{st(s)}]" if is_cn else f"Hitmarker SFX  [{st(s)}]"),
-                            ("5", f"scripted_user_func dh,page,sw,{lang}",
-                             "<< 返回" if is_cn else "<< Back"),
-                        ]
-                        blocks.append(_fmt_menu_block(name, title, items))
-
-        # Detail Toggles (Common, HP Ring, Fire DOT, Reset Default | divider | 5 = << Back) — 2^3 = 8 states
-        for c in (0, 1):
-            for r in (0, 1):
-                for f in (0, 1):
-                    name = f"DmgHud2_{tag}_{c}{r}{f}"
-                    title = "细节开关" if is_cn else "Detail Toggles"
+                    name = f"DmgHud1_{tag}_{d}{h}{m}"
+                    title = "核心开关" if is_cn else "Core Toggles"
                     items = [
-                        ("1", f"scripted_user_func dh,2,2,{lang}",
-                         f"普感伤害飘字  [{st(c)}]" if is_cn else f"Common Damage  [{st(c)}]"),
-                        ("2", f"scripted_user_func dh,3,2,{lang}",
-                         f"特感与Boss血环  [{st(r)}]" if is_cn else f"SI / Boss HP Ring  [{st(r)}]"),
-                        ("3", f"scripted_user_func dh,10,2,{lang}",
-                         f"燃烧瓶火烧反馈  [{st(f)}]" if is_cn else f"Fire DOT Feedback  [{st(f)}]"),
-                        ("4", f"scripted_user_func dh,detail_default,2,{lang}",
+                        ("1", f"scripted_user_func dh,1,1,{lang}",
+                         f"3D 伤害飘字  [{st(d)}]" if is_cn else f"3D Damage  [{st(d)}]"),
+                        ("2", f"scripted_user_func dh,4,1,{lang}",
+                         f"底部三色计数栏  [{st(h)}]" if is_cn else f"Bottom Kill HUD  [{st(h)}]"),
+                        ("3", f"scripted_user_func dh,9,1,{lang}",
+                         f"准星打击反馈 X  [{st(m)}]" if is_cn else f"Hitmarker X  [{st(m)}]"),
+                        ("4", f"scripted_user_func dh,core_default,1,{lang}",
                          "恢复默认" if is_cn else "Reset Default"),
                         ("5", f"scripted_user_func dh,page,sw,{lang}",
                          "<< 返回" if is_cn else "<< Back"),
                     ]
                     blocks.append(_fmt_menu_block(name, title, items))
 
-        # Audio & Volume (Hit SFX on/off, Hit Vol, UI SFX on/off, UI Vol | divider | 5 = << Back) — 2*4*2*4 = 64 states
-        for hs in (0, 1):
-            for hv in (25, 50, 75, 100):
-                for us in (0, 1):
-                    for uv in (25, 50, 75, 100):
-                        name = f"DmgHudAud_{tag}_{hs}_{hv}_{us}_{uv}"
-                        title = "音效与音量" if is_cn else "Audio & Volume"
-                        items = [
-                            ("1", f"scripted_user_func dh,13,audio,{lang}",
-                             f"打击反馈音效  [{st(hs)}]" if is_cn else f"Hitmarker SFX  [{st(hs)}]"),
-                            ("2", f"scripted_user_func dh,14,audio,{lang}",
-                             f"打击音量  [{hv}%]" if is_cn else f"Hitmarker Vol  [{hv}%]"),
-                            ("3", f"scripted_user_func dh,15,audio,{lang}",
-                             f"菜单按键音效  [{st(us)}]" if is_cn else f"Menu UI SFX  [{st(us)}]"),
-                            ("4", f"scripted_user_func dh,16,audio,{lang}",
-                             f"菜单音量  [{uv}%]" if is_cn else f"Menu UI Vol  [{uv}%]"),
-                            ("5", f"scripted_user_func dh,page,sw,{lang}",
-                             "<< 返回" if is_cn else "<< Back"),
-                        ]
-                        blocks.append(_fmt_menu_block(name, title, items))
+        # Detail Toggles (HP Ring, Fire DOT, Reset Default | divider | 5 = << Back) — 2^2 = 4 states
+        for r in (0, 1):
+            for f in (0, 1):
+                name = f"DmgHud2_{tag}_{r}{f}"
+                title = "细节开关" if is_cn else "Detail Toggles"
+                items = [
+                    ("1", f"scripted_user_func dh,3,2,{lang}",
+                     f"特感与Boss血环  [{st(r)}]" if is_cn else f"SI / Boss HP Ring  [{st(r)}]"),
+                    ("2", f"scripted_user_func dh,10,2,{lang}",
+                     f"燃烧瓶火烧反馈  [{st(f)}]" if is_cn else f"Fire DOT Feedback  [{st(f)}]"),
+                    ("3", f"scripted_user_func dh,detail_default,2,{lang}",
+                     "恢复默认" if is_cn else "Reset Default"),
+                    ("5", f"scripted_user_func dh,page,sw,{lang}",
+                     "<< 返回" if is_cn else "<< Back"),
+                ]
+                blocks.append(_fmt_menu_block(name, title, items))
+
+        # Audio & Volume (Hit Vol 0..100%, UI Vol 0..100%, Reset Default | divider | 5 = << Back) — 5*5 = 25 states
+        vl = lambda v: (("关 0%" if is_cn else "OFF 0%") if v <= 0 else f"{v}%")
+        for hv in (0, 25, 50, 75, 100):
+            for uv in (0, 25, 50, 75, 100):
+                name = f"DmgHudAud_{tag}_{hv}_{uv}"
+                title = "音效与音量" if is_cn else "Audio & Volume"
+                items = [
+                    ("1", f"scripted_user_func dh,hmvol,audio,{lang}",
+                     f"打击音效音量  [{vl(hv)}]" if is_cn else f"Hitmarker Vol  [{vl(hv)}]"),
+                    ("2", f"scripted_user_func dh,uivol,audio,{lang}",
+                     f"菜单按键音量  [{vl(uv)}]" if is_cn else f"Menu UI Vol  [{vl(uv)}]"),
+                    ("3", f"scripted_user_func dh,audio_default,audio,{lang}",
+                     "恢复默认 (50%)" if is_cn else "Reset Default (50%)"),
+                    ("5", f"scripted_user_func dh,page,sw,{lang}",
+                     "<< 返回" if is_cn else "<< Back"),
+                ]
+                blocks.append(_fmt_menu_block(name, title, items))
 
         # Appearance Hub (1-3 options | divider | 5 = << Back)
         blocks.append(_fmt_menu_block(
@@ -326,11 +319,12 @@ def build_clientmenu_txt() -> bytes:
     for required in (
         "DmgHudMain_CN", "DmgHudMain_EN",
         "DmgHudSw_CN", "DmgHudSw_EN",
-        "DmgHud1_CN_1111", "DmgHud1_EN_1111",
-        "DmgHud1_CN_1110", "DmgHud1_EN_1110",
-        "DmgHud2_CN_111", "DmgHud2_EN_111",
-        "DmgHudAud_CN_1_100_1_100", "DmgHudAud_EN_1_100_1_100",
-        "DmgHudAud_CN_1_50_0_25", "DmgHudAud_EN_1_50_0_25",
+        "DmgHud1_CN_111", "DmgHud1_EN_111",
+        "DmgHud1_CN_110", "DmgHud1_EN_110",
+        "DmgHud2_CN_11", "DmgHud2_EN_11",
+        "DmgHudAud_CN_50_50", "DmgHudAud_EN_50_50",
+        "DmgHudAud_CN_0_0", "DmgHudAud_EN_0_0",
+        "DmgHudAud_CN_100_25", "DmgHudAud_EN_100_25",
         "DmgHudStyle_CN", "DmgHudStyle_EN",
         "DmgHudText_CN_light_m", "DmgHudText_EN_light_m",
         "DmgHudLay_CN_bot_1080p", "DmgHudLay_EN_bot_1080p",
