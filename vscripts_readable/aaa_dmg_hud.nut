@@ -49,7 +49,7 @@ if (!("AAA_DmgHud" in getroottable()))
 			menu_lang = "cn",       // "cn" | "en" (toggled in menu or via !dmghud cn|en)
 			hm_enabled = true,      // synced with AAA_Hitmarker.CFG.enabled & persisted to disk
 			hm_sound = true,        // synced with AAA_Hitmarker.CFG.enable_sound & persisted to disk
-			hm_vol = 50,            // hitmarker SFX volume tier: 25 | 50 (default) | 75 | 100
+			hm_vol = 100,           // hitmarker SFX volume tier: 25 | 50 | 75 | 100 (default)
 			ui_sfx = true,          // menu tactile UI button SFX ON/OFF
 			ui_vol = 50,            // menu tactile UI button SFX volume tier: 25 | 50 (default) | 75 | 100
 			dur_dmg = 0.78,
@@ -203,7 +203,7 @@ else
 	if (!("menu_lang" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.menu_lang <- "cn";
 	if (!("hm_enabled" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_enabled <- true;
 	if (!("hm_sound" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_sound <- true;
-	if (!("hm_vol" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_vol <- 50;
+	if (!("hm_vol" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_vol <- 100;
 	if (!("ui_sfx" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.ui_sfx <- true;
 	if (!("ui_vol" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.ui_vol <- 50;
 	if (!("PREFS_FILE" in ::AAA_DmgHud)) ::AAA_DmgHud.PREFS_FILE <- "aaa_dmg_hud_prefs.cfg";
@@ -1691,7 +1691,7 @@ else
 		hm_sound = self.CFG.hm_sound,
 		hm_vol = self.NormalizeAudioVol(self.CFG.hm_vol),
 		ui_sfx = self.CFG.ui_sfx,
-		ui_vol = self.NormalizeAudioVol(self.CFG.ui_vol),
+		ui_vol = self.NormalizeAudioVol(self.CFG.ui_vol, 50),
 	};
 };
 
@@ -1729,7 +1729,7 @@ else
 	if ("hm_sound" in prefs) self.CFG.hm_sound = prefs.hm_sound ? true : false;
 	if ("hm_vol" in prefs) self.CFG.hm_vol = self.NormalizeAudioVol(prefs.hm_vol);
 	if ("ui_sfx" in prefs) self.CFG.ui_sfx = prefs.ui_sfx ? true : false;
-	if ("ui_vol" in prefs) self.CFG.ui_vol = self.NormalizeAudioVol(prefs.ui_vol);
+	if ("ui_vol" in prefs) self.CFG.ui_vol = self.NormalizeAudioVol(prefs.ui_vol, 50);
 	self.ApplyHitmarkerPrefs();
 };
 
@@ -1756,7 +1756,7 @@ else
 		self.CFG.hm_sound ? 1 : 0,
 		self.NormalizeAudioVol(self.CFG.hm_vol),
 		self.CFG.ui_sfx ? 1 : 0,
-		self.NormalizeAudioVol(self.CFG.ui_vol)
+		self.NormalizeAudioVol(self.CFG.ui_vol, 50)
 	);
 	try { StringToFile(self.PREFS_FILE, data); } catch (e) {}
 };
@@ -2820,17 +2820,17 @@ else
 	return 6;
 };
 
-::AAA_DmgHud.NormalizeAudioVol <- function(v)
+::AAA_DmgHud.NormalizeAudioVol <- function(v, fallback = 100)
 {
-	local iv = 50;
-	try { iv = v.tointeger(); } catch (e) { iv = 50; }
+	local iv = fallback;
+	try { iv = v.tointeger(); } catch (e) { iv = fallback; }
 	if (iv == 25 || iv == 50 || iv == 75 || iv == 100) return iv;
-	return 50;
+	return fallback;
 };
 
-::AAA_DmgHud.NextAudioVol <- function(v)
+::AAA_DmgHud.NextAudioVol <- function(v, fallback = 100)
 {
-	local cur = ::AAA_DmgHud.NormalizeAudioVol(v);
+	local cur = ::AAA_DmgHud.NormalizeAudioVol(v, fallback);
 	if (cur == 100) return 75;
 	if (cur == 75) return 50;
 	if (cur == 50) return 25;
@@ -2915,7 +2915,7 @@ else
 		local hs = (hasHm && rt.AAA_Hitmarker.CFG.enable_sound) ? 1 : 0;
 		local hv = self.NormalizeAudioVol((hasHm && ("sound_volume" in rt.AAA_Hitmarker.CFG)) ? rt.AAA_Hitmarker.CFG.sound_volume : self.CFG.hm_vol);
 		local us = self.CFG.ui_sfx ? 1 : 0;
-		local uv = self.NormalizeAudioVol(self.CFG.ui_vol);
+		local uv = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
 		return format("DmgHudAud_%s_%d_%d_%d_%d", tag, hs, hv, us, uv);
 	}
 	if (page == "style")
@@ -2964,7 +2964,7 @@ else
 	local hasHm = ("AAA_Hitmarker" in rt) && ("CFG" in rt.AAA_Hitmarker);
 	local fireOn = (!self.CFG.ignore_fire_dot && (!hasHm || !rt.AAA_Hitmarker.CFG.ignore_fire_dot));
 	local hmVol = self.NormalizeAudioVol((hasHm && ("sound_volume" in rt.AAA_Hitmarker.CFG)) ? rt.AAA_Hitmarker.CFG.sound_volume : self.CFG.hm_vol);
-	local uiVol = self.NormalizeAudioVol(self.CFG.ui_vol);
+	local uiVol = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
 	if (lang == "cn")
 	{
 		local onS = "开";
@@ -3026,7 +3026,7 @@ else
 ::AAA_DmgHud.ResolveUiSfxPath <- function(kind = "nav", volOverride = null)
 {
 	local self = ::AAA_DmgHud;
-	local v = self.NormalizeAudioVol((volOverride != null) ? volOverride : self.CFG.ui_vol);
+	local v = self.NormalizeAudioVol((volOverride != null) ? volOverride : self.CFG.ui_vol, 50);
 	local sub = (v == 100) ? "" : ("v" + v + "/");
 	local fn = (kind in self.UI_SFX_FILES) ? self.UI_SFX_FILES[kind] : self.UI_SFX_FILES.nav;
 	return "ui/aaa_dmg_hud/" + sub + fn;
@@ -3035,7 +3035,7 @@ else
 ::AAA_DmgHud.PrecacheUiSfx <- function(volOverride = null)
 {
 	local self = ::AAA_DmgHud;
-	local v = self.NormalizeAudioVol((volOverride != null) ? volOverride : self.CFG.ui_vol);
+	local v = self.NormalizeAudioVol((volOverride != null) ? volOverride : self.CFG.ui_vol, 50);
 	local vKey = "" + v;
 	if ((vKey in self._uiSfxPrecachedVols) && self._uiSfxPrecachedVols[vKey]) return;
 	foreach (k, _ in self.UI_SFX_FILES)
@@ -3301,7 +3301,7 @@ else
 	}
 	else if (choice == "16" || choice == "uivol" || choice == "menuvol" || choice == "uivol_100" || choice == "uivol_75" || choice == "uivol_50" || choice == "uivol_25")
 	{
-		local nxtUv = (choice == "16" || choice == "uivol" || choice == "menuvol") ? self.NextAudioVol(self.CFG.ui_vol) : self.NormalizeAudioVol(choice.slice(6));
+		local nxtUv = (choice == "16" || choice == "uivol" || choice == "menuvol") ? self.NextAudioVol(self.CFG.ui_vol, 50) : self.NormalizeAudioVol(choice.slice(6), 50);
 		self.CFG.ui_vol = nxtUv;
 		self._lastUiSfx = "ui_preview";
 		local uiMuteTip = (!self.CFG.ui_sfx) ? (isCn ? " (当前已静音)" : " (currently muted)") : "";
@@ -3311,12 +3311,12 @@ else
 	{
 		self.EnsureHitmarkerLoaded();
 		self.CFG.hm_sound = true;
-		self.CFG.hm_vol = 50;
+		self.CFG.hm_vol = 100;
 		self.CFG.ui_sfx = true;
 		self.CFG.ui_vol = 50;
 		self.ApplyHitmarkerPrefs();
 		self._lastUiSfx = "reset";
-		notice = isCn ? "音效与音量已恢复默认 (全开 / 50%)" : "Audio & Volume reset to default (All ON / 50%)";
+		notice = isCn ? "音效与音量已恢复默认 (全开 / 打击 100% / 菜单 50%)" : "Audio & Volume reset to default (All ON / Hit 100% / Menu 50%)";
 	}
 	else if (choice == "10")
 	{
@@ -3390,14 +3390,14 @@ else
 		self.CFG.ignore_fire_dot = false;
 		self.CFG.hm_enabled = true;
 		self.CFG.hm_sound = true;
-		self.CFG.hm_vol = 50;
+		self.CFG.hm_vol = 100;
 		self.CFG.ui_sfx = true;
 		self.CFG.ui_vol = 50;
 		self.ApplyHitmarkerPrefs();
 		self._lastUiSfx = "reset";
 		self.EnsureWarmPool(16, 6);
 		self.UpdateScriptedHud(true);
-		notice = isCn ? "全部功能开关与音量已恢复默认 (全开 / 50%)" : "All toggles & volumes reset to default (All ON / 50%)";
+		notice = isCn ? "全部功能开关与音量已恢复默认 (全开 / 打击 100% / 菜单 50%)" : "All toggles & volumes reset to default (All ON / Hit 100% / Menu 50%)";
 	}
 	else if (choice == "status")
 	{

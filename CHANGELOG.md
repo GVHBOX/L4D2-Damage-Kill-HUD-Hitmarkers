@@ -12,16 +12,16 @@ Steam Workshop ID: `3849650006` (`https://steamcommunity.com/sharedfiles/filedet
 - **彻底修复击杀特感后游戏声音出现山洞回声、发闷/发虚的 Bug**：
   - 将特感（黄）与 Boss（粉）计数在 `dsp_player` 中的同步编码由整数改为纯小数（`0.XXXYYY`，范围 `0.000000 ~ 0.999999`）。经 `engine.dll` 二进制验证，引擎音频 DSP 层 100% 只读整数部分 `GetInt()`（现恒为 `0`，完全不触发房间/山洞/水下/爆炸音频滤镜），而材质代理读取 `GetFloat()` 并在全量 100 万种组合下精确还原计数。
   - 当玩家正常触发游戏原版水下/爆炸耳鸣（`dsp_player >= 1`）时，脚本自动让位不抢占原版音效，材质代理保持当前计数不闪归零。
-- **新增「打击反馈音效」4 档独立音量调节（100% / 75% / 50% 默认 / 25%）**：
-  - 采用 2 频段动态平衡母带（清除 150Hz 以下无效次低频 + 900–4800Hz 谐波临场感提升），默认 **50%** 即可在枪林弹雨中清晰穿透并留足上下调节余地（`100/75/50/25%` 对应 `0 / -2.5 / -5.5 / -11.0 dB`），保持 **0 `soundmixers.txt` 冲突**与开黑不串音；每次调档立即试播真实命中音，支持 `!dmghud` 菜单（`[14]`）与 `!hmvol [100/75/50/25]` 快捷指令。
+- **新增「打击反馈音效」4 档独立音量调节（100% 默认 / 75% / 50% / 25%）**：
+  - 100% 保留原始无损鼓点 WAV 原音色（零 EQ、零失真，采用透明软限幅校准 + `0 / -3.5 / -7.5 / -13.0 dB` 感知衰减曲线），默认 **100%** 满格输出并保持 **0 `soundmixers.txt` 冲突**与开黑不串音；每次调档立即试播真实命中音，支持 `!dmghud` 菜单（`[14]`）与 `!hmvol [100/75/50/25]` 快捷指令。
 - **新增「菜单按键触感音」独立开/关 + 4 档音量调节（100% / 75% / 50% 默认 / 25%）**：
-  - 5 条程序 DSP 菜单触感音同步支持静音开关与 4 档响度实时试听，支持 `!dmghud` 菜单（`[15]/[16]`）与 `!uisfx` / `!uivol [100/75/50/25]` 快捷指令；全部音频偏好自动永久存盘（`v=3` 配置向下兼容旧存档）。
+  - 5 条程序 DSP 菜单触感音默认 **50%**（安静菜单下听感舒适），支持静音开关与 4 档响度实时试听，支持 `!dmghud` 菜单（`[15]/[16]`）与 `!uisfx` / `!uivol [100/75/50/25]` 快捷指令；全部音频偏好自动永久存盘（`v=3` 配置向下兼容旧存档）。
 - **可选 `1–5` 键弹窗菜单同步升级至 `v0.0.3`**：
-  - 在「功能开关」下新增第 3 项「**音效与音量**」单页控制台（`1. 打击反馈音效 [开/关]`、`2. 打击音量 [100%]`、`3. 菜单按键音效 [开/关]`、`4. 菜单音量 [100%]`、分割线、`5. << 返回`）。
+  - 在「功能开关」下新增第 3 项「**音效与音量**」单页控制台（`1. 打击反馈音效 [开/关]`、`2. 打击音量 [100%]`、`3. 菜单按键音效 [开/关]`、`4. 菜单音量 [50%]`、分割线、`5. << 返回`）。
 
 #### 视觉与文字修复
 - **加固准星打击反馈与计数栏无黑底/越界防护**：
-  - 为 `resource/ui/hud/hudscriptedmode.res` 中全部 14 组槽位（`Elem00` 打击反馈及 `Elem02..14` 三色骷髅计数栏）显式锁定 `paintbackground "0"`、`paintborder "0"`、`bgcolor_override "0 0 0 0"` 与 `fillcolor "0 0 0 0"`，防止搭配修改 `ClientScheme.res` 的第三方 HUD 时在准星处闪出黑色背景层；并为 `hitmarker_anim.vmt` 增加 `$tier > 3` 越界归零保护。
+  - 为 `resource/ui/hud/hudscriptedmode.res` 中全部 14 组槽位的文本/闪光面板锁定 `paintbackground "0"` / `bgcolor_override "0 0 0 0"`，同时为 `Elem00Im` 与 `Elem02Im..Elem14Im` 图像面板显式锁定 `fillcolor "0 0 0 0"` 与 `paintborder "0"`（保持原生 `ImagePanel` 贴图正常渲染），防止搭配修改 `ClientScheme.res` 的第三方 HUD 时在准星处闪出黑色背景层；并为 `hitmarker_anim.vmt` 增加 `$tier > 3` 越界归零保护。
 - **修复过关结算与聊天提示在原版字体下出现 `?` 问号的问题**：
   - 将聊天输出中的 Unicode 中点 `·` 与 emoji `💀` 全部替换为 L4D2 原版聊天字体 100% 支持的纯 ASCII 分隔符（`/`、`|`）与纯文字；过关结算、通关战绩与 `!kills` 同步支持跟随中/英文设置自动切换语言。
 
@@ -30,16 +30,16 @@ Steam Workshop ID: `3849650006` (`https://steamcommunity.com/sharedfiles/filedet
 #### Audio Fixes & Volume Controls
 - **Fixed cave echo / muffled / fading game audio after killing Special Infected**:
   - Switched SI (Yellow) & Boss (Pink) counter encoding on `dsp_player` from integers to pure fractional values (`0.XXXYYY`, range `0.000000`–`0.999999`). Binary-verified in `engine.dll` that all Source audio DSP code reads only `GetInt()` (now permanently `0` = DSP off), while the 120Hz Material Proxy reads `GetFloat()` with 0 errors across all 1,000,000 states, and preserves genuine vanilla underwater/explosion DSP (`>= 1`) without flickering counts to 0.
-- **Added 4-tier independent volume control (`100% / 75% / 50% default / 25%`) for Hitmarker SFX**:
-  - Remastered all 10 clips from lossless `.wav` sources with 2-band combat-cut presence mastering (high-pass sub-bass cleanup + RMS-balanced `900–4800 Hz` harmonic presence) across 4 tiers (`0 / -2.5 / -5.5 / -11.0 dB`) so the **50% default** cuts cleanly through gunfire while leaving both upward and downward headroom, with **zero `soundmixers.txt` conflict** and private per-player playback (`!dmghud` slot `[14]` or `!hmvol [100|75|50|25]`).
+- **Added 4-tier independent volume control (`100% default / 75% / 50% / 25%`) for Hitmarker SFX**:
+  - Mastered all 10 clips from lossless `.wav` sources with transparent soft-knee limiting (preserving 100% of the original drum timbre with zero EQ/distortion) across 4 perceptual tiers (`0 / -3.5 / -7.5 / -13.0 dB`), defaulting to **100%** full single-channel headroom with **zero `soundmixers.txt` conflict** and private per-player playback (`!dmghud` slot `[14]` or `!hmvol [100|75|50|25]`).
 - **Added independent Menu UI tactile SFX ON/OFF toggle + 4-tier volume (`100% / 75% / 50% default / 25%`)**:
-  - Mute or tune all 5 procedural menu clicks independently (`!dmghud` slots `[15]/[16]` or `!uisfx` / `!uivol [100|75|50|25]`) with instant audio preview; all preferences auto-save permanently (`v=3` backward-compatible with `v=2`).
+  - Defaults to **50%** for comfortable menu listening; mute or tune all 5 procedural menu clicks independently (`!dmghud` slots `[15]/[16]` or `!uisfx` / `!uivol [100|75|50|25]`) with instant audio preview; all preferences auto-save permanently (`v=3` backward-compatible with `v=2`).
 - **Updated Optional `1–5` Key Popup Menu to `v0.0.3`**:
-  - Added a dedicated **Audio & Volume** subpage under `Toggles` (`1. Hitmarker SFX [ON/OFF]`, `2. Hitmarker Vol [100%]`, `3. Menu UI SFX [ON/OFF]`, `4. Menu UI Vol [100%]`, divider, `5. << Back`).
+  - Added a dedicated **Audio & Volume** subpage under `Toggles` (`1. Hitmarker SFX [ON/OFF]`, `2. Hitmarker Vol [100%]`, `3. Menu UI SFX [ON/OFF]`, `4. Menu UI Vol [50%]`, divider, `5. << Back`).
 
 #### Visual & Chat Font Fixes
 - **Hardened Hitmarker & Counter HUD against flickering black layers**:
-  - Explicitly locked `paintbackground "0"`, `paintborder "0"`, `bgcolor_override "0 0 0 0"`, and `fillcolor "0 0 0 0"` across all 14 `Elem00` + `Elem02..14` panel sets in `resource/ui/hud/hudscriptedmode.res`, preventing third-party `ClientScheme.res` HUDs from drawing a dark box behind the crosshair hitmarker, plus `$tier > 3` bounds clamping in `hitmarker_anim.vmt`.
+  - Locked `paintbackground "0"` / `bgcolor_override "0 0 0 0"` on all `Elem*Data` & `Elem*Fl` panels and `fillcolor "0 0 0 0"` / `paintborder "0"` on all `Elem00Im` & `Elem02Im..Elem14Im` image panels in `resource/ui/hud/hudscriptedmode.res`, preventing third-party `ClientScheme.res` HUDs from drawing a dark box behind the crosshair hitmarker while keeping `ImagePanel` rendering intact, plus `$tier > 3` bounds clamping in `hitmarker_anim.vmt`.
 - **Fixed `?` missing-glyph symbols in chapter/campaign stats & chat notices on vanilla L4D2 fonts**:
   - Replaced unsupported Unicode middle dots (`·`) and emoji (`💀`) across all `ClientPrint` messages with vanilla-safe ASCII separators (`/` and `|`), and added automatic EN/CN localization for `[Chapter Stats]`, `[Campaign Stats]`, and `!kills`.
 

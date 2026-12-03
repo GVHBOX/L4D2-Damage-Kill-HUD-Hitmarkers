@@ -1274,7 +1274,7 @@ __RING_ENTRIES__
 \t\t\tmenu_lang = "cn",       // "cn" | "en" (toggled in menu or via !dmghud cn|en)
 \t\t\thm_enabled = true,      // synced with AAA_Hitmarker.CFG.enabled & persisted to disk
 \t\t\thm_sound = true,        // synced with AAA_Hitmarker.CFG.enable_sound & persisted to disk
-\t\t\thm_vol = 50,            // hitmarker SFX volume tier: 25 | 50 (default) | 75 | 100
+\t\t\thm_vol = 100,           // hitmarker SFX volume tier: 25 | 50 | 75 | 100 (default)
 \t\t\tui_sfx = true,          // menu tactile UI button SFX ON/OFF
 \t\t\tui_vol = 50,            // menu tactile UI button SFX volume tier: 25 | 50 (default) | 75 | 100
 \t\t\tdur_dmg = 0.78,
@@ -1422,7 +1422,7 @@ __RING_ENTRIES__
 \tif (!("menu_lang" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.menu_lang <- "cn";
 \tif (!("hm_enabled" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_enabled <- true;
 \tif (!("hm_sound" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_sound <- true;
-\tif (!("hm_vol" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_vol <- 50;
+\tif (!("hm_vol" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_vol <- 100;
 \tif (!("ui_sfx" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.ui_sfx <- true;
 \tif (!("ui_vol" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.ui_vol <- 50;
 \tif (!("PREFS_FILE" in ::AAA_DmgHud)) ::AAA_DmgHud.PREFS_FILE <- "aaa_dmg_hud_prefs.cfg";
@@ -2910,7 +2910,7 @@ __RING_ENTRIES__
 \t\thm_sound = self.CFG.hm_sound,
 \t\thm_vol = self.NormalizeAudioVol(self.CFG.hm_vol),
 \t\tui_sfx = self.CFG.ui_sfx,
-\t\tui_vol = self.NormalizeAudioVol(self.CFG.ui_vol),
+\t\tui_vol = self.NormalizeAudioVol(self.CFG.ui_vol, 50),
 \t};
 };
 
@@ -2948,7 +2948,7 @@ __RING_ENTRIES__
 \tif ("hm_sound" in prefs) self.CFG.hm_sound = prefs.hm_sound ? true : false;
 \tif ("hm_vol" in prefs) self.CFG.hm_vol = self.NormalizeAudioVol(prefs.hm_vol);
 \tif ("ui_sfx" in prefs) self.CFG.ui_sfx = prefs.ui_sfx ? true : false;
-\tif ("ui_vol" in prefs) self.CFG.ui_vol = self.NormalizeAudioVol(prefs.ui_vol);
+\tif ("ui_vol" in prefs) self.CFG.ui_vol = self.NormalizeAudioVol(prefs.ui_vol, 50);
 \tself.ApplyHitmarkerPrefs();
 };
 
@@ -2975,7 +2975,7 @@ __RING_ENTRIES__
 \t\tself.CFG.hm_sound ? 1 : 0,
 \t\tself.NormalizeAudioVol(self.CFG.hm_vol),
 \t\tself.CFG.ui_sfx ? 1 : 0,
-\t\tself.NormalizeAudioVol(self.CFG.ui_vol)
+\t\tself.NormalizeAudioVol(self.CFG.ui_vol, 50)
 \t);
 \ttry { StringToFile(self.PREFS_FILE, data); } catch (e) {}
 };
@@ -4039,17 +4039,17 @@ __RING_ENTRIES__
 \treturn 6;
 };
 
-::AAA_DmgHud.NormalizeAudioVol <- function(v)
+::AAA_DmgHud.NormalizeAudioVol <- function(v, fallback = 100)
 {
-\tlocal iv = 50;
-\ttry { iv = v.tointeger(); } catch (e) { iv = 50; }
+\tlocal iv = fallback;
+\ttry { iv = v.tointeger(); } catch (e) { iv = fallback; }
 \tif (iv == 25 || iv == 50 || iv == 75 || iv == 100) return iv;
-\treturn 50;
+\treturn fallback;
 };
 
-::AAA_DmgHud.NextAudioVol <- function(v)
+::AAA_DmgHud.NextAudioVol <- function(v, fallback = 100)
 {
-\tlocal cur = ::AAA_DmgHud.NormalizeAudioVol(v);
+\tlocal cur = ::AAA_DmgHud.NormalizeAudioVol(v, fallback);
 \tif (cur == 100) return 75;
 \tif (cur == 75) return 50;
 \tif (cur == 50) return 25;
@@ -4134,7 +4134,7 @@ __RING_ENTRIES__
 \t\tlocal hs = (hasHm && rt.AAA_Hitmarker.CFG.enable_sound) ? 1 : 0;
 \t\tlocal hv = self.NormalizeAudioVol((hasHm && ("sound_volume" in rt.AAA_Hitmarker.CFG)) ? rt.AAA_Hitmarker.CFG.sound_volume : self.CFG.hm_vol);
 \t\tlocal us = self.CFG.ui_sfx ? 1 : 0;
-\t\tlocal uv = self.NormalizeAudioVol(self.CFG.ui_vol);
+\t\tlocal uv = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
 \t\treturn format("DmgHudAud_%s_%d_%d_%d_%d", tag, hs, hv, us, uv);
 \t}
 \tif (page == "style")
@@ -4183,7 +4183,7 @@ __RING_ENTRIES__
 \tlocal hasHm = ("AAA_Hitmarker" in rt) && ("CFG" in rt.AAA_Hitmarker);
 \tlocal fireOn = (!self.CFG.ignore_fire_dot && (!hasHm || !rt.AAA_Hitmarker.CFG.ignore_fire_dot));
 \tlocal hmVol = self.NormalizeAudioVol((hasHm && ("sound_volume" in rt.AAA_Hitmarker.CFG)) ? rt.AAA_Hitmarker.CFG.sound_volume : self.CFG.hm_vol);
-\tlocal uiVol = self.NormalizeAudioVol(self.CFG.ui_vol);
+\tlocal uiVol = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
 \tif (lang == "cn")
 \t{
 \t\tlocal onS = "开";
@@ -4245,7 +4245,7 @@ __RING_ENTRIES__
 ::AAA_DmgHud.ResolveUiSfxPath <- function(kind = "nav", volOverride = null)
 {
 \tlocal self = ::AAA_DmgHud;
-\tlocal v = self.NormalizeAudioVol((volOverride != null) ? volOverride : self.CFG.ui_vol);
+\tlocal v = self.NormalizeAudioVol((volOverride != null) ? volOverride : self.CFG.ui_vol, 50);
 \tlocal sub = (v == 100) ? "" : ("v" + v + "/");
 \tlocal fn = (kind in self.UI_SFX_FILES) ? self.UI_SFX_FILES[kind] : self.UI_SFX_FILES.nav;
 \treturn "ui/aaa_dmg_hud/" + sub + fn;
@@ -4254,7 +4254,7 @@ __RING_ENTRIES__
 ::AAA_DmgHud.PrecacheUiSfx <- function(volOverride = null)
 {
 \tlocal self = ::AAA_DmgHud;
-\tlocal v = self.NormalizeAudioVol((volOverride != null) ? volOverride : self.CFG.ui_vol);
+\tlocal v = self.NormalizeAudioVol((volOverride != null) ? volOverride : self.CFG.ui_vol, 50);
 \tlocal vKey = "" + v;
 \tif ((vKey in self._uiSfxPrecachedVols) && self._uiSfxPrecachedVols[vKey]) return;
 \tforeach (k, _ in self.UI_SFX_FILES)
@@ -4520,7 +4520,7 @@ __RING_ENTRIES__
 \t}
 \telse if (choice == "16" || choice == "uivol" || choice == "menuvol" || choice == "uivol_100" || choice == "uivol_75" || choice == "uivol_50" || choice == "uivol_25")
 \t{
-\t\tlocal nxtUv = (choice == "16" || choice == "uivol" || choice == "menuvol") ? self.NextAudioVol(self.CFG.ui_vol) : self.NormalizeAudioVol(choice.slice(6));
+\t\tlocal nxtUv = (choice == "16" || choice == "uivol" || choice == "menuvol") ? self.NextAudioVol(self.CFG.ui_vol, 50) : self.NormalizeAudioVol(choice.slice(6), 50);
 \t\tself.CFG.ui_vol = nxtUv;
 \t\tself._lastUiSfx = "ui_preview";
 \t\tlocal uiMuteTip = (!self.CFG.ui_sfx) ? (isCn ? " (当前已静音)" : " (currently muted)") : "";
@@ -4530,12 +4530,12 @@ __RING_ENTRIES__
 \t{
 \t\tself.EnsureHitmarkerLoaded();
 \t\tself.CFG.hm_sound = true;
-\t\tself.CFG.hm_vol = 50;
+\t\tself.CFG.hm_vol = 100;
 \t\tself.CFG.ui_sfx = true;
 \t\tself.CFG.ui_vol = 50;
 \t\tself.ApplyHitmarkerPrefs();
 \t\tself._lastUiSfx = "reset";
-\t\tnotice = isCn ? "音效与音量已恢复默认 (全开 / 50%)" : "Audio & Volume reset to default (All ON / 50%)";
+\t\tnotice = isCn ? "音效与音量已恢复默认 (全开 / 打击 100% / 菜单 50%)" : "Audio & Volume reset to default (All ON / Hit 100% / Menu 50%)";
 \t}
 \telse if (choice == "10")
 \t{
@@ -4609,14 +4609,14 @@ __RING_ENTRIES__
 \t\tself.CFG.ignore_fire_dot = false;
 \t\tself.CFG.hm_enabled = true;
 \t\tself.CFG.hm_sound = true;
-\t\tself.CFG.hm_vol = 50;
+\t\tself.CFG.hm_vol = 100;
 \t\tself.CFG.ui_sfx = true;
 \t\tself.CFG.ui_vol = 50;
 \t\tself.ApplyHitmarkerPrefs();
 \t\tself._lastUiSfx = "reset";
 \t\tself.EnsureWarmPool(16, 6);
 \t\tself.UpdateScriptedHud(true);
-\t\tnotice = isCn ? "全部功能开关与音量已恢复默认 (全开 / 50%)" : "All toggles & volumes reset to default (All ON / 50%)";
+\t\tnotice = isCn ? "全部功能开关与音量已恢复默认 (全开 / 打击 100% / 菜单 50%)" : "All toggles & volumes reset to default (All ON / Hit 100% / Menu 50%)";
 \t}
 \telse if (choice == "status")
 \t{

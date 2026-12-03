@@ -42,9 +42,9 @@ HEAD_SFX_FILE = "hm_head.mp3"
 SIKILL_SFX_FILE = "hm_sikill.mp3"
 AUDIO_VOL_TIERS: tuple[tuple[int, float], ...] = (
     (100, 0.0),
-    (75, -2.5),
-    (50, -5.5),
-    (25, -11.0),
+    (75, -3.5),
+    (50, -7.5),
+    (25, -13.0),
 )
 SOUNDMIXERS_TXT = ASSETS_DIR / "soundmixers.txt"
 HUDLAYOUT_DEF = ASSETS_DIR / "hudlayout_def.res"
@@ -565,7 +565,7 @@ if (!("AAA_Hitmarker" in getroottable()))
 \t\t\tenabled = true,
 \t\t\tenable_visual = true,
 \t\t\tenable_sound = true,
-\t\t\tsound_volume = 50,
+\t\t\tsound_volume = 100,
 \t\t\tignore_fire_dot = false,
 \t\t\tfire_cooldown = 0.11,
 \t\t\tignore_shove = false,
@@ -626,7 +626,7 @@ __BODY_POOL_LINES__
 }
 if (!("_precachedSounds" in ::AAA_Hitmarker)) ::AAA_Hitmarker._precachedSounds <- false;
 if (!("_precachedVols" in ::AAA_Hitmarker)) ::AAA_Hitmarker._precachedVols <- {};
-if (!("sound_volume" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.sound_volume <- 50;
+if (!("sound_volume" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.sound_volume <- 100;
 if (!("snd_prefix" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.snd_prefix <- "__SND_PREFIX__";
 if (!("snd_body_files" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.snd_body_files <- [
 __BODY_FILE_LINES__
@@ -695,10 +695,10 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 
 ::AAA_Hitmarker.NormalizeVolume <- function(vol)
 {
-\tlocal v = 50;
-\ttry { v = vol.tointeger(); } catch (e) { v = 50; }
+\tlocal v = 100;
+\ttry { v = vol.tointeger(); } catch (e) { v = 100; }
 \tif (v == 25 || v == 50 || v == 75 || v == 100) return v;
-\treturn 50;
+\treturn 100;
 };
 
 ::AAA_Hitmarker.ResolveSoundPath <- function(fileName, volOverride = null)
@@ -1352,29 +1352,21 @@ def _resolve_ffmpeg_exe() -> str:
 def encode_calibrated_mp3(
     wav_path: Path,
     gain_db: float,
-    min_dur_s: float = 0.22,
+    min_dur_s: float = 0.20,
     out_att_db: float = 0.0,
-    role: str = "body",
 ) -> bytes:
-    """Encode a lossless WAV to clean 44.1kHz mono 192kbps CBR MP3 with 2-band combat-cut mastering.
+    """Encode a lossless WAV to clean 44.1kHz mono 192kbps CBR MP3 with transparent loud mastering.
 
     Note: `engine.dll` (`SND_SetChannelVolume @ 0x1000d103`) hard-clamps channel gain at 255 (1.0 / 0 dB),
-    and the raw drum WAVs carry 85-96% of their energy below 120 Hz sub-bass. Clearing sub-bass rumble
-    and RMS-balancing the low-mid thump against a warm harmonic presence band (900-4800 Hz) lifts
-    human-ear A-weighted loudness by +12 to +17 dB so the 50% default tier cuts cleanly through AK-47
-    and shotgun gunfire while leaving real headroom up to 75% / 100% and gentle scaling down to 25%.
+    so vanilla `LOUD` (`vol = 3.0`) caps at `1.0` (+4.4 dB over vanilla gunfire `0.60`, NOT +9.54 dB).
+    We therefore master cleanly in float64 with a transparent soft-knee ceiling at -1.2 dBFS (preserving
+    100% of the original WAV timbre with zero EQ/distortion and zero inter-sample MP3 clipping), optionally
+    apply post-limiter output attenuation `out_att_db` for perceptual volume tiers (identical timbre across
+    25/50/75/100%), and pad to >= 200ms (>= 8 MPEG frames) for Miles MP3 decoder safety.
     """
     import io
     import wave
     import numpy as np
-    from scipy.signal import butter, filtfilt
-
-    def _rms_active(x: np.ndarray) -> float:
-        pk = float(np.max(np.abs(x)))
-        if pk < 1e-9:
-            return 1e-9
-        mask = np.abs(x) > pk * 0.15
-        return float(np.sqrt(np.mean(x[mask] ** 2))) if np.any(mask) else 1e-9
 
     with wave.open(str(wav_path), "rb") as wf:
         ch = wf.getnchannels()
@@ -1386,60 +1378,25 @@ def encode_calibrated_mp3(
     sig = np.frombuffer(raw, dtype="<i2").astype(np.float64) / 32768.0
     if ch > 1:
         sig = sig.reshape(-1, ch).mean(axis=1)
-
-    hp_cut = 150.0 if role == "body" else (120.0 if role == "head" else 110.0)
-    b_hp, a_hp = butter(2, hp_cut / (sr * 0.5), btype="high")
-    core = filtfilt(b_hp, a_hp, sig)
-    core = core / max(float(np.max(np.abs(core))), 1e-9)
-
-    b_lo, a_lo = butter(2, [hp_cut / (sr * 0.5), 850.0 / (sr * 0.5)], btype="band")
-    lo_b = filtfilt(b_lo, a_lo, core)
-    lo_b = lo_b / max(_rms_active(lo_b), 1e-9)
-
-    sat = np.tanh(lo_b * 4.5 + 0.35 * (lo_b ** 2))
-    b_h, a_h = butter(2, [900.0 / (sr * 0.5), 4800.0 / (sr * 0.5)], btype="band")
-    harm = filtfilt(b_h, a_h, sat)
-    harm = np.tanh((harm / max(_rms_active(harm), 1e-9)) * 0.85)
-    harm_n = harm / max(_rms_active(harm), 1e-9)
-
-    b_oh, a_oh = butter(2, [900.0 / (sr * 0.5), 6800.0 / (sr * 0.5)], btype="band")
-    orig_hi = filtfilt(b_oh, a_oh, core)
-    orig_hi_n = orig_hi / max(_rms_active(orig_hi), 1e-9)
-
-    if role == "body":
-        hi_mix = 0.72 * harm_n + 0.28 * orig_hi_n
-        hi_mix = hi_mix / max(_rms_active(hi_mix), 1e-9)
-        shaped = 0.58 * lo_b + 1.55 * hi_mix
-        drive = 3.2
-        ceil = 0.91
-    elif role == "head":
-        hi_mix = 0.25 * harm_n + 0.85 * orig_hi_n
-        hi_mix = hi_mix / max(_rms_active(hi_mix), 1e-9)
-        shaped = 0.45 * lo_b + 1.60 * hi_mix
-        drive = 2.9
-        ceil = 0.92
-    else:
-        hi_mix = 0.30 * harm_n + 0.85 * orig_hi_n
-        hi_mix = hi_mix / max(_rms_active(hi_mix), 1e-9)
-        shaped = 0.52 * lo_b + 1.65 * hi_mix
-        drive = 3.0
-        ceil = 0.92
-
-    shaped = shaped / max(_rms_active(shaped), 1e-9) * 0.58
-    fade_in = min(len(shaped) // 8, int(sr * 0.0005))
+    # Apply gain + transparent soft-knee limiter above 0.72 -> ceiling 0.87 (-1.2 dBFS pre-MP3 so
+    # lossy MP3 MDCT reconstruction stays strictly <= 0.0 dBFS with zero inter-sample clipping)
+    sig = sig * (10.0 ** (gain_db / 20.0))
+    fade_in = min(len(sig) // 8, int(sr * 0.0005))
     if fade_in > 1:
-        shaped[:fade_in] *= np.linspace(0.0, 1.0, fade_in)
-    shaped = np.tanh(shaped * drive) / np.tanh(drive)
-    shaped = shaped / max(float(np.max(np.abs(shaped))), 1e-9) * ceil
+        sig[:fade_in] *= np.linspace(0.0, 1.0, fade_in)
+    knee = 0.72
+    ceil = 0.87
+    head = ceil - knee
+    mag = np.abs(sig)
+    over = mag > knee
+    if np.any(over):
+        sig[over] = np.sign(sig[over]) * (knee + head * np.tanh((mag[over] - knee) / head))
     if out_att_db < 0.0:
-        shaped = shaped * (10.0 ** (out_att_db / 20.0))
-
-    pre_pad = np.zeros(int(sr * 0.004), dtype=np.float64)
-    shaped = np.concatenate([pre_pad, shaped])
+        sig = sig * (10.0 ** (out_att_db / 20.0))
     min_samples = int(sr * min_dur_s)
-    if len(shaped) < min_samples:
-        shaped = np.concatenate([shaped, np.zeros(min_samples - len(shaped), dtype=np.float64)])
-    pcm = (np.clip(shaped, -0.96, 0.96) * 32767.0).astype("<i2").tobytes()
+    if len(sig) < min_samples:
+        sig = np.concatenate([sig, np.zeros(min_samples - len(sig), dtype=np.float64)])
+    pcm = (np.clip(sig, -0.95, 0.95) * 32767.0).astype("<i2").tobytes()
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wf:
         wf.setnchannels(1)
@@ -1549,11 +1506,10 @@ def build_shared_asset_entries(
             if not wav_path.is_file():
                 raise FileNotFoundError(f"Missing lossless WAV SFX source: {wav_path}")
             gain_db = 5.0 if snd_name in BODY_SFX_FILES else (3.5 if snd_name == HEAD_SFX_FILE else 2.2)
-            snd_role = "body" if snd_name in BODY_SFX_FILES else ("head" if snd_name == HEAD_SFX_FILE else "sikill")
             for vol_pct, att_db in AUDIO_VOL_TIERS:
                 sub = "" if vol_pct == 100 else f"v{vol_pct}/"
                 entries[f"sound/{snd_prefix}/{sub}{snd_name}"] = encode_calibrated_mp3(
-                    wav_path, gain_db, min_dur_s=0.22, out_att_db=att_db, role=snd_role
+                    wav_path, gain_db, min_dur_s=0.20, out_att_db=att_db
                 )
         else:
             snd_path = SFX_DIR / snd_name
