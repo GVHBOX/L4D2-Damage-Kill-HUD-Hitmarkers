@@ -3,15 +3,17 @@
 [简体中文](README.md) | **English**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Steam Workshop](https://img.shields.io/badge/Steam%20Workshop-3849650006-1b2838.svg)](https://steamcommunity.com/sharedfiles/filedetails/?id=3849650006)
+[![Steam Workshop Main](https://img.shields.io/badge/Steam%20Workshop-3849650006-1b2838.svg)](https://steamcommunity.com/sharedfiles/filedetails/?id=3849650006)
+[![Steam Workshop Menu](https://img.shields.io/badge/Custom%20Settings%20Menu-3849992101-1b2838.svg)](https://steamcommunity.com/sharedfiles/filedetails/?id=3849992101)
 
 Bring modern 120Hz FPS combat feedback straight into **Left 4 Dead 2**—subscribe and play, no game-folder edits required.
 
-| Main Pack Cover | Optional Popup Menu Cover |
+| Main Pack Cover | Custom Settings Menu Cover |
 | :---: | :---: |
-| ![Main Pack Preview](assets_preview/main_pack_preview.jpg) | ![Popup Menu Preview](assets_preview/popup_menu_preview.jpg) |
+| ![Main Pack Preview](assets_preview/main_pack_preview.jpg) | ![Custom Settings Menu Preview](assets_preview/popup_menu_preview.jpg) |
 
 - **Steam Workshop (Main Pack)**: https://steamcommunity.com/sharedfiles/filedetails/?id=3849650006
+- **Steam Workshop (Custom Settings Menu — Optional 1–5 Key Popup)**: https://steamcommunity.com/sharedfiles/filedetails/?id=3849992101
 - **YouTube Showcase**: https://youtu.be/IZUYw4plrf8
 - **Bilibili Showcase**: https://www.bilibili.com/video/BV1h5kqz2Ewg
 - **Credits**: Programmer: `Gemini 4 Hydrogen & Neon` · Tester: `港村村长 (GVHBOX)`
@@ -29,7 +31,7 @@ Bring modern 120Hz FPS combat feedback straight into **Left 4 Dead 2**—subscri
   - Offers 5 preset screen anchors, 4 resolution scales (`720p / 1080p / 2K / 4K`), and live **`↑↓←→` pixel nudging** (`2/4/6/8/10/20 px` steps) so it never overlaps your HUD.
 - **3-Tier Crosshair Hitmarkers & Custom Tactical SFX**
   - White X on body/burn hits, red X on headshots, and gold double-X on SI/Boss kills—rendered cleanly at 120Hz around your crosshair.
-  - Includes 10 custom hitmarker sounds mastered to cut clearly over gunfire **without lowering vanilla weapon volume**, plus an independent mute toggle if you want visual-only hitmarkers.
+  - Includes 10 lossless-mastered hitmarker sounds preserving 100% original drum timbre **without lowering vanilla weapon volume**, plus 5-tier `0%(OFF) / 25% / 50%(default) / 75% / 100%` independent volume controls with live preview for both Hitmarker and Menu UI SFX.
 - **In-Game Settings Menu That Remembers Everything**
   - Type `!dmghud` or `!dh` in chat to customize every toggle, style, and HUD position, with instant CN/EN language switching on Page 1, tactile button click sounds, and one-click Reset Default per category.
   - Every preference saves automatically and survives restarts and new campaigns.
@@ -43,7 +45,7 @@ Bring modern 120Hz FPS combat feedback straight into **Left 4 Dead 2**—subscri
 | :--- | :--- |
 | **HUD Compatibility (Zero Conflict)** | Does **not** override `scripts/hudlayout.res`. All 3 hitmarker tiers are packed into a single 91-frame animated texture hosted on native `Elem00Im` (`HUD_LEFT_TOP`) inside `resource/ui/hud/hudscriptedmode.res`—**zero conflict** with **B4BHUD 2.0**, **CSGO HUD**, custom HUDs, and `itempickup.res` crosshairs. |
 | **Audio Compatibility (Zero Conflict)** | Does **not** override `scripts/soundmixers.txt`. Hitmarker SFX route through L4D2's vanilla `LOUD` mixgroup (`sound/loud/aaa_hitmarker/*.mp3`), and procedural UI menu clicks route through vanilla dry `ui/` (`sound/ui/aaa_dmg_hud/*.mp3`, `dsp=0`)—**zero conflict** with footstep, weapon, or soundmixer addons. |
-| **Popup Menu Compatibility** | The main pack does **not** include `scripts/clientmenu.txt` (**zero conflict** with **Admin Menu**). The popup UI is separated into `Damage_Kill_HUD_Popup_Menu_Optional`, which only extends `scripts/clientmenu.txt` (preserving stock vote menus) and conflicts only with other `clientmenu.txt` addons. |
+| **Popup Menu Compatibility** | The main pack does **not** include `scripts/clientmenu.txt` (**zero conflict** with **Admin Menu**). The popup UI is separated into `Custom_Settings_Menu` (Workshop ID `3849992101`), which only extends `scripts/clientmenu.txt` (preserving stock vote menus) and conflicts only with other `clientmenu.txt` addons. |
 | **Known Potential Conflicts** | Only conflicts with rare mods that also modify `resource/ui/hud/hudscriptedmode.res`. For script entrypoints, `aaa_dmg_hud.nut` auto-bootstraps `aaa_hitmarker.nut` to stay resilient when other addons shadow `director_base_addon.nut`. |
 | **Singleplayer / Local / Dedicated Servers** | Pure Steam Workshop **VScript (Squirrel 2.2)** implementation: works in **Singleplayer** and **Local Server (Listen Host)** only (**all co-op teammates must subscribe**). Due to L4D2 engine rules, it **cannot run on official Valve servers or unmodded third-party dedicated servers** (see the Porting Guide below for Skeeto / SourceMod). |
 | **Zero-Audio-DSP Fractional Sync & Cutscene Guard** | Encodes SI/Boss counts in the fractional part of `dsp_player` (`0.XXXYYY`) so `engine.dll` audio always reads `GetInt() == 0` (zero echo/muffling) while preserving genuine underwater/explosion DSP; auto-hides during intro cameras and preserves counts on finale escape. |
@@ -62,7 +64,7 @@ python build_all.py
 
 Outputs are generated under `dist/` (with unpacked mirrors under `staging/`):
 - `dist/Damage_Kill_HUD_Hitmarker_Workshop_v0.0.3.vpk` — Main 2-in-1 Workshop addon
-- `dist/Damage_Kill_HUD_Popup_Menu_Optional_v0.0.3.vpk` — Optional native `1–5` key popup menu addon
+- `dist/Custom_Settings_Menu_v0.0.3.vpk` — Optional native `1–5` key popup menu addon (`Custom Settings Menu`)
 
 ---
 

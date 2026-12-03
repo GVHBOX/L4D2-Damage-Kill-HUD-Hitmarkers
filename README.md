@@ -3,15 +3,17 @@
 **简体中文** | [English](README.en.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Steam Workshop](https://img.shields.io/badge/Steam%20Workshop-3849650006-1b2838.svg)](https://steamcommunity.com/sharedfiles/filedetails/?id=3849650006)
+[![Steam Workshop Main](https://img.shields.io/badge/Steam%20Workshop-3849650006-1b2838.svg)](https://steamcommunity.com/sharedfiles/filedetails/?id=3849650006)
+[![Steam Workshop Menu](https://img.shields.io/badge/Custom%20Settings%20Menu-3849992101-1b2838.svg)](https://steamcommunity.com/sharedfiles/filedetails/?id=3849992101)
 
 把现代 FPS 的高刷打击感带进《求生之路 2》——订阅即用，不用改游戏目录。
 
-| 主包封面 | 可选弹窗菜单封面 |
+| 主包封面 | Custom Settings Menu 封面 |
 | :---: | :---: |
-| ![主包封面](assets_preview/main_pack_preview.jpg) | ![弹窗菜单封面](assets_preview/popup_menu_preview.jpg) |
+| ![主包封面](assets_preview/main_pack_preview.jpg) | ![Custom Settings Menu 封面](assets_preview/popup_menu_preview.jpg) |
 
 - **Steam 创意工坊（主包）**：https://steamcommunity.com/sharedfiles/filedetails/?id=3849650006
+- **Steam 创意工坊（Custom Settings Menu 可选 1–5 键弹窗菜单）**：https://steamcommunity.com/sharedfiles/filedetails/?id=3849992101
 - **B 站演示视频**：https://www.bilibili.com/video/BV1h5kqz2Ewg
 - **YouTube 演示视频**：https://youtu.be/IZUYw4plrf8
 - **制作名单**：天才程序员：`Gemini 4 Hydrogen & Neon` · 测试：`港村村长 (GVHBOX)`
@@ -29,7 +31,7 @@
   - 内置 5 种预设位置、4 档屏幕缩放（720p / 1080p / 2K / 4K），还支持 **`↑↓←→` 像素级微调**（`2/4/6/8/10/20px` 步进），随便避开任何第三方 HUD。
 - **准星三阶打击反馈 + 定制打击音效**
   - 普攻白 X（支持燃烧瓶持续跳字）、爆头红 X、特感/Boss 击杀金双 X，120Hz 贴合准星不遮挡视野。
-  - 自带 10 条定制打击音效，在枪声里清晰穿透且**不压低原版枪声**；不喜欢声音也可以单独静音，只保留准星 X。
+  - 自带 10 条无损定制打击音效，100% 保持原音色且**不压低原版枪声**；支持打击音效与菜单按键音 `0%(关) / 25% / 50%(默认) / 75% / 100%` 五档独立调节与实时试听。
 - **进游戏直接调，改完永久记住**
   - 聊天框输入 `!dmghud` 或 `!dh` 即可打开设置菜单，首页直接中/英互切，每一步操作都有清脆的按键触感音效，所有分组都带一键恢复默认。
   - 所有设置改完自动保存，退出重开游戏或另开新局都不会重置。
@@ -43,7 +45,7 @@
 | :--- | :--- |
 | **HUD 兼容性（零冲突）** | 主包**不覆写** `scripts/hudlayout.res`；三阶准星 Hitmarker 合并为 91 帧贴图挂载于原生 `resource/ui/hud/hudscriptedmode.res` 的 `Elem00Im`（`HUD_LEFT_TOP`）槽位，与 **B4BHUD 2.0**、**CSGO HUD** 及绝大多数第三方 HUD / `itempickup.res` 自定义准星 **0 冲突**。 |
 | **音效兼容性（零冲突）** | 主包**不覆写** `scripts/soundmixers.txt`；打击音效走原版内置 `LOUD` 混音通道（`sound/loud/aaa_hitmarker/*.mp3`），菜单按键音效走原版 `ui/` 纯干声通道（`sound/ui/aaa_dmg_hud/*.mp3`，`dsp=0`），与特感脚步增强、枪声平衡、自定义混音包 **0 冲突**。 |
-| **弹窗菜单兼容性** | 主包**不含** `scripts/clientmenu.txt`，与 **Admin Menu** **0 冲突**。原生弹窗已拆为独立可选包（`Damage_Kill_HUD_Popup_Menu_Optional`），仅修改 `scripts/clientmenu.txt`（完整保留原版投票菜单），仅与同类 `clientmenu.txt` Mod 冲突。 |
+| **弹窗菜单兼容性** | 主包**不含** `scripts/clientmenu.txt`，与 **Admin Menu** **0 冲突**。原生弹窗已拆为独立可选包（`Custom_Settings_Menu`，创意工坊 ID `3849992101`），仅修改 `scripts/clientmenu.txt`（完整保留原版投票菜单），仅与同类 `clientmenu.txt` Mod 冲突。 |
 | **已知潜在冲突** | 仅与极少数同样修改 `resource/ui/hud/hudscriptedmode.res` 的脚本 HUD Mod 冲突。脚本入口方面，`aaa_dmg_hud.nut` 内置对 `aaa_hitmarker.nut` 的自动补载，可兼容部分覆写 `director_base_addon.nut` 的脚本 Mod。 |
 | **单人 / 本地服 / 第三方服务器** | 本项目为纯 Steam 创意工坊 **VScript（Squirrel 2.2）** 方案，仅在**单人模式**与**本地主机（Local Host）**生效；本地联机时**所有队友必须同步订阅**。受引擎机制所限，**不支持官方服务器及未安装对应插件的第三方服务器**（如需服务器或客户端框架版，欢迎参考下方开源移植指南）。 |
 | **零音频副作用小数同步与防漂移** | 特感/Boss 计数以纯小数（`0.XXXYYY`）写入 `dsp_player`，引擎音频层只读 `GetInt() == 0` 杜绝任何回声/发虚，同时避让原版水下/爆炸临时 DSP；开场过场自动隐藏 HUD，终章撤离 `finale_vehicle_leaving` 自动保数。 |
@@ -62,7 +64,7 @@ python build_all.py
 
 构建完成后，产物会输出至 `dist/`（同时在 `staging/` 生成未打包镜像）：
 - `dist/Damage_Kill_HUD_Hitmarker_Workshop_v0.0.3.vpk` — 二合一主包
-- `dist/Damage_Kill_HUD_Popup_Menu_Optional_v0.0.3.vpk` — 可选 `1–5` 键原生弹窗菜单扩展包
+- `dist/Custom_Settings_Menu_v0.0.3.vpk` — 可选 `1–5` 键原生弹窗菜单扩展包（Custom Settings Menu）
 
 ---
 
