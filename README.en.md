@@ -61,8 +61,8 @@ python build_all.py
 ```
 
 Outputs are generated under `dist/` (with unpacked mirrors under `staging/`):
-- `dist/Damage_Kill_HUD_Hitmarker_Workshop_v0.0.4.vpk` — Main 2-in-1 Workshop addon
-- `dist/Damage_Kill_HUD_Popup_Menu_Optional_v0.0.4.vpk` — Optional native `1–5` key popup menu addon
+- `dist/Damage_Kill_HUD_Hitmarker_Workshop_v0.0.3.vpk` — Main 2-in-1 Workshop addon
+- `dist/Damage_Kill_HUD_Popup_Menu_Optional_v0.0.3.vpk` — Optional native `1–5` key popup menu addon
 
 ---
 
