@@ -13,7 +13,7 @@ if (!("AAA_Hitmarker" in getroottable()))
 			enabled = true,
 			enable_visual = true,
 			enable_sound = true,
-			sound_volume = 100,
+			sound_volume = 50,
 			ignore_fire_dot = false,
 			fire_cooldown = 0.11,
 			ignore_shove = false,
@@ -88,7 +88,7 @@ if (!("AAA_Hitmarker" in getroottable()))
 }
 if (!("_precachedSounds" in ::AAA_Hitmarker)) ::AAA_Hitmarker._precachedSounds <- false;
 if (!("_precachedVols" in ::AAA_Hitmarker)) ::AAA_Hitmarker._precachedVols <- {};
-if (!("sound_volume" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.sound_volume <- 100;
+if (!("sound_volume" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.sound_volume <- 50;
 if (!("snd_prefix" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.snd_prefix <- "loud/aaa_hitmarker";
 if (!("snd_body_files" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.snd_body_files <- [
 				"hm_body_3.mp3",
@@ -164,10 +164,10 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 
 ::AAA_Hitmarker.NormalizeVolume <- function(vol)
 {
-	local v = 100;
-	try { v = vol.tointeger(); } catch (e) { v = 100; }
+	local v = 50;
+	try { v = vol.tointeger(); } catch (e) { v = 50; }
 	if (v == 25 || v == 50 || v == 75 || v == 100) return v;
-	return 100;
+	return 50;
 };
 
 ::AAA_Hitmarker.ResolveSoundPath <- function(fileName, volOverride = null)

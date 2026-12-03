@@ -835,7 +835,6 @@ def build_hudscriptedmode_res(*, extra_panels: str = "", include_elem00_hitmarke
             '\t\t"ControlName"\t"ImagePanel"',
             '\t\t"visible"\t"0"',
             '\t\t"enabled"\t"1"',
-            '\t\t"paintbackground"\t"0"',
             '\t\t"paintborder"\t"0"',
             '\t\t"fillcolor"\t"0 0 0 0"',
             '\t\t"drawcolor"\t"255 255 255 255"',
@@ -900,7 +899,6 @@ def build_hudscriptedmode_res(*, extra_panels: str = "", include_elem00_hitmarke
             '\t\t"ControlName"\t"ImagePanel"',
             '\t\t"visible"\t"0"',
             '\t\t"enabled"\t"1"',
-            '\t\t"paintbackground"\t"0"',
             '\t\t"paintborder"\t"0"',
             '\t\t"fillcolor"\t"0 0 0 0"',
             f'\t\t"drawcolor"\t"{draw_rgba}"',
@@ -1276,9 +1274,9 @@ __RING_ENTRIES__
 \t\t\tmenu_lang = "cn",       // "cn" | "en" (toggled in menu or via !dmghud cn|en)
 \t\t\thm_enabled = true,      // synced with AAA_Hitmarker.CFG.enabled & persisted to disk
 \t\t\thm_sound = true,        // synced with AAA_Hitmarker.CFG.enable_sound & persisted to disk
-\t\t\thm_vol = 100,           // hitmarker SFX volume tier: 25 | 50 | 75 | 100
+\t\t\thm_vol = 50,            // hitmarker SFX volume tier: 25 | 50 (default) | 75 | 100
 \t\t\tui_sfx = true,          // menu tactile UI button SFX ON/OFF
-\t\t\tui_vol = 100,           // menu tactile UI button SFX volume tier: 25 | 50 | 75 | 100
+\t\t\tui_vol = 50,            // menu tactile UI button SFX volume tier: 25 | 50 (default) | 75 | 100
 \t\t\tdur_dmg = 0.78,
 \t\t\tdur_kill = 1.15,
 \t\t\tdur_hp = 1.25,
@@ -1424,9 +1422,9 @@ __RING_ENTRIES__
 \tif (!("menu_lang" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.menu_lang <- "cn";
 \tif (!("hm_enabled" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_enabled <- true;
 \tif (!("hm_sound" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_sound <- true;
-\tif (!("hm_vol" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_vol <- 100;
+\tif (!("hm_vol" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_vol <- 50;
 \tif (!("ui_sfx" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.ui_sfx <- true;
-\tif (!("ui_vol" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.ui_vol <- 100;
+\tif (!("ui_vol" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.ui_vol <- 50;
 \tif (!("PREFS_FILE" in ::AAA_DmgHud)) ::AAA_DmgHud.PREFS_FILE <- "aaa_dmg_hud_prefs.cfg";
 }
 
@@ -4043,10 +4041,10 @@ __RING_ENTRIES__
 
 ::AAA_DmgHud.NormalizeAudioVol <- function(v)
 {
-\tlocal iv = 100;
-\ttry { iv = v.tointeger(); } catch (e) { iv = 100; }
+\tlocal iv = 50;
+\ttry { iv = v.tointeger(); } catch (e) { iv = 50; }
 \tif (iv == 25 || iv == 50 || iv == 75 || iv == 100) return iv;
-\treturn 100;
+\treturn 50;
 };
 
 ::AAA_DmgHud.NextAudioVol <- function(v)
@@ -4532,12 +4530,12 @@ __RING_ENTRIES__
 \t{
 \t\tself.EnsureHitmarkerLoaded();
 \t\tself.CFG.hm_sound = true;
-\t\tself.CFG.hm_vol = 100;
+\t\tself.CFG.hm_vol = 50;
 \t\tself.CFG.ui_sfx = true;
-\t\tself.CFG.ui_vol = 100;
+\t\tself.CFG.ui_vol = 50;
 \t\tself.ApplyHitmarkerPrefs();
 \t\tself._lastUiSfx = "reset";
-\t\tnotice = isCn ? "音效与音量已恢复默认 (全开 / 100%)" : "Audio & Volume reset to default (All ON / 100%)";
+\t\tnotice = isCn ? "音效与音量已恢复默认 (全开 / 50%)" : "Audio & Volume reset to default (All ON / 50%)";
 \t}
 \telse if (choice == "10")
 \t{
@@ -4611,14 +4609,14 @@ __RING_ENTRIES__
 \t\tself.CFG.ignore_fire_dot = false;
 \t\tself.CFG.hm_enabled = true;
 \t\tself.CFG.hm_sound = true;
-\t\tself.CFG.hm_vol = 100;
+\t\tself.CFG.hm_vol = 50;
 \t\tself.CFG.ui_sfx = true;
-\t\tself.CFG.ui_vol = 100;
+\t\tself.CFG.ui_vol = 50;
 \t\tself.ApplyHitmarkerPrefs();
 \t\tself._lastUiSfx = "reset";
 \t\tself.EnsureWarmPool(16, 6);
 \t\tself.UpdateScriptedHud(true);
-\t\tnotice = isCn ? "全部功能开关与音量已恢复默认 (全开 / 100%)" : "All toggles & volumes reset to default (All ON / 100%)";
+\t\tnotice = isCn ? "全部功能开关与音量已恢复默认 (全开 / 50%)" : "All toggles & volumes reset to default (All ON / 50%)";
 \t}
 \telse if (choice == "status")
 \t{

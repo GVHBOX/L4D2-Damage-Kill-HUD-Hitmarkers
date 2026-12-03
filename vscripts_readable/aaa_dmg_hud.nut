@@ -49,9 +49,9 @@ if (!("AAA_DmgHud" in getroottable()))
 			menu_lang = "cn",       // "cn" | "en" (toggled in menu or via !dmghud cn|en)
 			hm_enabled = true,      // synced with AAA_Hitmarker.CFG.enabled & persisted to disk
 			hm_sound = true,        // synced with AAA_Hitmarker.CFG.enable_sound & persisted to disk
-			hm_vol = 100,           // hitmarker SFX volume tier: 25 | 50 | 75 | 100
+			hm_vol = 50,            // hitmarker SFX volume tier: 25 | 50 (default) | 75 | 100
 			ui_sfx = true,          // menu tactile UI button SFX ON/OFF
-			ui_vol = 100,           // menu tactile UI button SFX volume tier: 25 | 50 | 75 | 100
+			ui_vol = 50,            // menu tactile UI button SFX volume tier: 25 | 50 (default) | 75 | 100
 			dur_dmg = 0.78,
 			dur_kill = 1.15,
 			dur_hp = 1.25,
@@ -203,9 +203,9 @@ else
 	if (!("menu_lang" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.menu_lang <- "cn";
 	if (!("hm_enabled" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_enabled <- true;
 	if (!("hm_sound" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_sound <- true;
-	if (!("hm_vol" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_vol <- 100;
+	if (!("hm_vol" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_vol <- 50;
 	if (!("ui_sfx" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.ui_sfx <- true;
-	if (!("ui_vol" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.ui_vol <- 100;
+	if (!("ui_vol" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.ui_vol <- 50;
 	if (!("PREFS_FILE" in ::AAA_DmgHud)) ::AAA_DmgHud.PREFS_FILE <- "aaa_dmg_hud_prefs.cfg";
 }
 
@@ -2822,10 +2822,10 @@ else
 
 ::AAA_DmgHud.NormalizeAudioVol <- function(v)
 {
-	local iv = 100;
-	try { iv = v.tointeger(); } catch (e) { iv = 100; }
+	local iv = 50;
+	try { iv = v.tointeger(); } catch (e) { iv = 50; }
 	if (iv == 25 || iv == 50 || iv == 75 || iv == 100) return iv;
-	return 100;
+	return 50;
 };
 
 ::AAA_DmgHud.NextAudioVol <- function(v)
@@ -3311,12 +3311,12 @@ else
 	{
 		self.EnsureHitmarkerLoaded();
 		self.CFG.hm_sound = true;
-		self.CFG.hm_vol = 100;
+		self.CFG.hm_vol = 50;
 		self.CFG.ui_sfx = true;
-		self.CFG.ui_vol = 100;
+		self.CFG.ui_vol = 50;
 		self.ApplyHitmarkerPrefs();
 		self._lastUiSfx = "reset";
-		notice = isCn ? "音效与音量已恢复默认 (全开 / 100%)" : "Audio & Volume reset to default (All ON / 100%)";
+		notice = isCn ? "音效与音量已恢复默认 (全开 / 50%)" : "Audio & Volume reset to default (All ON / 50%)";
 	}
 	else if (choice == "10")
 	{
@@ -3390,14 +3390,14 @@ else
 		self.CFG.ignore_fire_dot = false;
 		self.CFG.hm_enabled = true;
 		self.CFG.hm_sound = true;
-		self.CFG.hm_vol = 100;
+		self.CFG.hm_vol = 50;
 		self.CFG.ui_sfx = true;
-		self.CFG.ui_vol = 100;
+		self.CFG.ui_vol = 50;
 		self.ApplyHitmarkerPrefs();
 		self._lastUiSfx = "reset";
 		self.EnsureWarmPool(16, 6);
 		self.UpdateScriptedHud(true);
-		notice = isCn ? "全部功能开关与音量已恢复默认 (全开 / 100%)" : "All toggles & volumes reset to default (All ON / 100%)";
+		notice = isCn ? "全部功能开关与音量已恢复默认 (全开 / 50%)" : "All toggles & volumes reset to default (All ON / 50%)";
 	}
 	else if (choice == "status")
 	{
