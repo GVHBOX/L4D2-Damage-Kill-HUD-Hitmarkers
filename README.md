@@ -46,7 +46,7 @@
 | **弹窗菜单兼容性** | 主包**不含** `scripts/clientmenu.txt`，与 **Admin Menu** **0 冲突**。原生弹窗已拆为独立可选包（`Damage_Kill_HUD_Popup_Menu_Optional`），仅修改 `scripts/clientmenu.txt`（完整保留原版投票菜单），仅与同类 `clientmenu.txt` Mod 冲突。 |
 | **已知潜在冲突** | 仅与极少数同样修改 `resource/ui/hud/hudscriptedmode.res` 的脚本 HUD Mod 冲突。脚本入口方面，`aaa_dmg_hud.nut` 内置对 `aaa_hitmarker.nut` 的自动补载，可兼容部分覆写 `director_base_addon.nut` 的脚本 Mod。 |
 | **单人 / 本地服 / 第三方服务器** | 本项目为纯 Steam 创意工坊 **VScript（Squirrel 2.2）** 方案，仅在**单人模式**与**本地主机（Local Host）**生效；本地联机时**所有队友必须同步订阅**。受引擎机制所限，**不支持官方服务器及未安装对应插件的第三方服务器**（如需服务器或客户端框架版，欢迎参考下方开源移植指南）。 |
-| **过场隐藏与防漂移机制** | 通过检测 `m_bInIntro`、`m_hViewEntity`（`point_viewcontrol*`）与 `m_Local.m_iHideHUD` 自动隐藏开场镜头 HUD；内置 `0.25s` `dsp_player` 防漂移校验及 `finale_vehicle_leaving` 重同步，防止撤离过场音效重置计数。 |
+| **零音频副作用小数同步与防漂移** | 特感/Boss 计数以纯小数（`0.XXXYYY`）写入 `dsp_player`，引擎音频层只读 `GetInt() == 0` 杜绝任何回声/发虚，同时避让原版水下/爆炸临时 DSP；开场过场自动隐藏 HUD，终章撤离 `finale_vehicle_leaving` 自动保数。 |
 | **配置持久化路径** | 全部设置写入 L4D2 原生沙盒文件 `left4dead2/ems/aaa_dmg_hud_prefs.cfg`（仅修改设置时写入一次，平时战斗过程零磁盘 I/O）。 |
 
 ---
@@ -61,7 +61,7 @@ python build_all.py
 ```
 
 构建完成后，产物会输出至 `dist/`（同时在 `staging/` 生成未打包镜像）：
-- `dist/Damage_Kill_HUD_Hitmarker_Workshop_v0.0.2.vpk` — 二合一主包
+- `dist/Damage_Kill_HUD_Hitmarker_Workshop_v0.0.3.vpk` — 二合一主包
 - `dist/Damage_Kill_HUD_Popup_Menu_Optional_v0.0.2.vpk` — 可选 `1–5` 键原生弹窗菜单扩展包
 
 ---

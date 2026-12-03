@@ -46,7 +46,7 @@ Bring modern 120Hz FPS combat feedback straight into **Left 4 Dead 2**—subscri
 | **Popup Menu Compatibility** | The main pack does **not** include `scripts/clientmenu.txt` (**zero conflict** with **Admin Menu**). The popup UI is separated into `Damage_Kill_HUD_Popup_Menu_Optional`, which only extends `scripts/clientmenu.txt` (preserving stock vote menus) and conflicts only with other `clientmenu.txt` addons. |
 | **Known Potential Conflicts** | Only conflicts with rare mods that also modify `resource/ui/hud/hudscriptedmode.res`. For script entrypoints, `aaa_dmg_hud.nut` auto-bootstraps `aaa_hitmarker.nut` to stay resilient when other addons shadow `director_base_addon.nut`. |
 | **Singleplayer / Local / Dedicated Servers** | Pure Steam Workshop **VScript (Squirrel 2.2)** implementation: works in **Singleplayer** and **Local Server (Listen Host)** only (**all co-op teammates must subscribe**). Due to L4D2 engine rules, it **cannot run on official Valve servers or unmodded third-party dedicated servers** (see the Porting Guide below for Skeeto / SourceMod). |
-| **Cutscene Hiding & Escape Guard** | Automatically hides `HudScriptedMode` during intro cameras via `m_bInIntro`, `m_hViewEntity` (`point_viewcontrol*`), and `m_Local.m_iHideHUD`; includes a `0.25s` `dsp_player` drift watchdog and `finale_vehicle_leaving` re-sync so outro soundscapes never wipe SI/Boss counters. |
+| **Zero-Audio-DSP Fractional Sync & Cutscene Guard** | Encodes SI/Boss counts in the fractional part of `dsp_player` (`0.XXXYYY`) so `engine.dll` audio always reads `GetInt() == 0` (zero echo/muffling) while preserving genuine underwater/explosion DSP; auto-hides during intro cameras and preserves counts on finale escape. |
 | **Config Persistence Path** | Settings are saved via L4D2's native VScript sandbox to `left4dead2/ems/aaa_dmg_hud_prefs.cfg` (written once on change, zero disk I/O during combat). |
 
 ---
@@ -61,7 +61,7 @@ python build_all.py
 ```
 
 Outputs are generated under `dist/` (with unpacked mirrors under `staging/`):
-- `dist/Damage_Kill_HUD_Hitmarker_Workshop_v0.0.2.vpk` — Main 2-in-1 Workshop addon
+- `dist/Damage_Kill_HUD_Hitmarker_Workshop_v0.0.3.vpk` — Main 2-in-1 Workshop addon
 - `dist/Damage_Kill_HUD_Popup_Menu_Optional_v0.0.2.vpk` — Optional native `1–5` key popup menu addon
 
 ---

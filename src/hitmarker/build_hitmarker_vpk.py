@@ -1248,6 +1248,7 @@ def build_elem00_hitmarker_vmt() -> bytes:
         "\n"
         '\t"$zero"\t\t\t\t0.0\n'
         '\t"$one"\t\t\t\t1.0\n'
+        '\t"$three"\t\t\t3.0\n'
         '\t"$ten"\t\t\t\t10.0\n'
         '\t"$stride"\t\t\t30.0\n'
         f'\t"$fps"\t\t\t\t{float(ANIM_FPS):.1f}\n'
@@ -1264,6 +1265,7 @@ def build_elem00_hitmarker_vmt() -> bytes:
         '\t\tFrac\n\t\t{\n\t\t\tsrcVar1\t\t"$raw_cv"\n\t\t\tresultVar\t"$frac"\n\t\t}\n'
         '\t\tMultiply\n\t\t{\n\t\t\tsrcVar1\t\t"$frac"\n\t\t\tsrcVar2\t\t"$ten"\n\t\t\tresultVar\t"$tier_f"\n\t\t}\n'
         '\t\tInt\n\t\t{\n\t\t\tsrcVar1\t\t"$tier_f"\n\t\t\tresultVar\t"$tier"\n\t\t}\n'
+        '\t\tLessOrEqual\n\t\t{\n\t\t\tsrcVar1\t\t\t"$tier"\n\t\t\tsrcVar2\t\t\t"$three"\n\t\t\tresultVar\t\t"$tier"\n\t\t\tLessEqualVar\t"$tier"\n\t\t\tgreaterVar\t\t"$zero"\n\t\t}\n'
         '\t\tSubtract\n\t\t{\n\t\t\tsrcVar1\t\t"$hit_count"\n\t\t\tsrcVar2\t\t"$last_count"\n\t\t\tresultVar\t"$delta"\n\t\t}\n'
         '\t\tAbs\n\t\t{\n\t\t\tsrcVar1\t\t"$delta"\n\t\t\tresultVar\t"$delta"\n\t\t}\n'
         '\t\tLessOrEqual\n\t\t{\n\t\t\tsrcVar1\t\t\t"$delta"\n\t\t\tsrcVar2\t\t\t"$zero"\n\t\t\tresultVar\t\t"$has_delta"\n\t\t\tLessEqualVar\t"$zero"\n\t\t\tgreaterVar\t\t"$one"\n\t\t}\n'

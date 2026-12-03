@@ -1146,9 +1146,17 @@ else
 	}
 	if (needSiHi)
 	{
-		cmd += format("%s %d;", "dsp_player", h * 1000 + s);
+		local curDsp = 0.0;
+		if (self._hudPrimed)
+		{
+			try { curDsp = Convars.GetFloat("dsp_player"); } catch (eDsp) {}
+		}
+		if (!self._hudPrimed || curDsp < 1.0)
+		{
+			cmd += format("%s 0.%03d%03d;", "dsp_player", h, s);
+		}
 	}
-	if (!self.SendClientCmd(host, cmd, 0.0)) return false;
+	if (cmd != "" && !self.SendClientCmd(host, cmd, 0.0)) return false;
 	self._cmdLastCi = c;
 	self._cmdLastSi = s;
 	self._cmdLastHi = h;
@@ -1166,18 +1174,20 @@ else
 	local self = ::AAA_DmgHud;
 	if (!self.CFG.hud_enabled || !self._hudPrimed) return;
 	if (self._cmdLastSi < 0 || self._cmdLastHi < 0) return;
-	local expected = self._cmdLastHi * 1000 + self._cmdLastSi;
+	local expected = (self._cmdLastHi * 1000 + self._cmdLastSi).tofloat() / 1000000.0;
+	local cur = -1.0;
+	try { cur = Convars.GetFloat("dsp_player"); } catch (e) {}
+	// Respect genuine vanilla integer DSP presets (e.g. underwater/explosion >= 1); VMT holds last valid count.
+	if (cur >= 1.0) return;
 	if (!force)
 	{
-		local cur = -1.0;
-		try { cur = Convars.GetFloat("dsp_player"); } catch (e) {}
-		if (cur >= 0.0 && (cur - expected) <= 0.4 && (expected - cur) <= 0.4) return;
+		if (cur >= 0.0 && (cur - expected) <= 0.0000004 && (expected - cur) <= 0.0000004) return;
 	}
 	local host = null;
 	try { host = GetListenServerHost(); } catch (e2) {}
 	if (host != null && host.IsValid())
 	{
-		self.SendClientCmd(host, format("%s %d;", "dsp_player", expected), 0.0);
+		self.SendClientCmd(host, format("%s 0.%03d%03d;", "dsp_player", self._cmdLastHi, self._cmdLastSi), 0.0);
 	}
 };
 
@@ -3642,7 +3652,7 @@ else
 		local cvStr = "?";
 		local cv2Str = "?";
 		try { cvStr = Convars.GetClientConvarValue("cl_ideal_spec_mode", p.GetEntityIndex()); } catch (e5) {}
-		try { cv2Str = format("%.0f", Convars.GetFloat("dsp_player")); } catch (e6) {}
+		try { cv2Str = format("%.6f", Convars.GetFloat("dsp_player")); } catch (e6) {}
 		ClientPrint(p, 5, format("[DmgHudChk %s %s] fn=%d/%d ch=%d->%d intro=%d primed=%d ci=%d si=%d hi=%d cmds=%d cv='%s/%s' s02=0x%X s07=0x%X s11=0x%X s14=0x%X err='%s'",
 			self.VERSION,
 			self.CFG.hud_scale,

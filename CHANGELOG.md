@@ -4,6 +4,28 @@ Steam Workshop ID: `3849650006` (`https://steamcommunity.com/sharedfiles/filedet
 
 ---
 
+## v0.0.3 (2026-12-03) — 紧急修复：彻底消除击杀特感后的回声/发虚与准星黑底防护 / Hotfix: Zero Audio Echo & Hitmarker Background Hardening
+
+### 更新内容（中文）
+- **彻底修复击杀特感后游戏声音出现山洞回声、闷声/发虚的 Bug**：
+  - 将特感（黄）与 Boss（粉）计数在 `dsp_player` 中的同步编码由整数改为纯小数（`0.XXXYYY`，范围 `0.000000 ~ 0.999999`）。
+  - 经 `engine.dll` 二进制验证，引擎音频 DSP 层 100% 只读整数部分 `GetInt()`（现恒为 `0`，完全不触发任何房间/山洞/水下/爆炸音频滤镜），而材质代理读取 `GetFloat()` 并在全量 100 万种组合下精确无误差还原计数。
+  - 同时当玩家正常触发游戏原版水下/爆炸耳鸣（`dsp_player >= 1`）时，脚本自动让位不抢占原版音效，材质代理保持当前计数不闪归零。
+- **加固准星打击反馈与计数栏无黑底/越界防护**：
+  - 为 `resource/ui/hud/hudscriptedmode.res` 中全部 14 组槽位（`Elem00` 打击反馈及 `Elem02..14` 三色骷髅计数栏）显式锁定 `paintbackground "0"`、`paintborder "0"`、`bgcolor_override "0 0 0 0"` 与 `fillcolor "0 0 0 0"`，防止搭配修改了 `ClientScheme.res` 的第三方 HUD 时在准星中心闪出黑色背景层。
+  - 为 `hitmarker_anim.vmt` 增加 `$tier > 3` 越界钳位保护，确保异常 `name2` 值下始终保持全透明第 0 帧。
+
+### Changes (English)
+- **Fixed cave echo / muffled / fading game audio after killing Special Infected**:
+  - Switched SI (Yellow) & Boss (Pink) counter encoding on `dsp_player` from integers to pure fractional values (`0.XXXYYY`, range `0.000000`–`0.999999`).
+  - Binary-verified in `engine.dll` that all Source audio DSP code reads only `GetInt()` (now permanently `0` = DSP off, zero cave reverb or underwater muffling), while the 120Hz Material Proxy reads `GetFloat()` with 0 errors across all 1,000,000 `(Boss, SI)` states.
+  - Preserves genuine vanilla temporary DSP effects (underwater / explosion ringing when `dsp_player >= 1`) without fighting game audio or flickering kill counts to 0.
+- **Hardened Hitmarker & Counter HUD against flickering black layers**:
+  - Explicitly locked `paintbackground "0"`, `paintborder "0"`, `bgcolor_override "0 0 0 0"`, and `fillcolor "0 0 0 0"` across all 14 `Elem00` + `Elem02..14` panel sets in `resource/ui/hud/hudscriptedmode.res`, preventing third-party `ClientScheme.res` themes from painting a dark rectangle behind the crosshair hitmarker.
+  - Added `$tier > 3` bounds clamping in `hitmarker_anim.vmt` so unexpected `name2` values always fall back cleanly to transparent Frame 0.
+
+---
+
 ## v0.0.2 (2026-12-03) — 零 HUD/音效冲突 + `!dmghud` 菜单 + 永久存盘 + 过场与撤离修复
 
 ### 更新内容（中文）

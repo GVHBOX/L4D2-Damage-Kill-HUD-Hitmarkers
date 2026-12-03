@@ -61,7 +61,7 @@ HUD_BOX_VGUI = 25.0
 HUD_REST_HEIGHT_FRAC = 26.0 / 64.0   # 52/128 == 26/64 -> exact 1:1 resting cap height (~23px @ 1080p)
 HUD_REST_CENTERY_FRAC = 42.0 / 64.0  # 84/128 == 42/64 -> exact vertical midline alignment
 HUD_CVAR_PACKED = "cl_ideal_spec_mode"  # FCVAR_SERVER_CAN_EXECUTE | [4.0, 6.0] float -> exact ci (0..9999 @ 1e-4)
-HUD_CVAR_PACKED_2 = "dsp_player"        # FCVAR_SERVER_CAN_EXECUTE | unbounded float -> exact hi*1000+si (0..999999)
+HUD_CVAR_PACKED_2 = "dsp_player"        # FCVAR_SERVER_CAN_EXECUTE | [0.0, 0.999999] fractional -> m_nValue==0 (zero audio DSP!) & exact (hi, si)
 HUD_CI_MAX = 9999
 HUD_SI_MAX = 999
 HUD_HI_MAX = 999
@@ -672,8 +672,11 @@ def build_hud_anim_vmt(
             )
         )
         unpack_block = (
-            '\t\tAdd\n\t\t{\n\t\t\tsrcVar1\t\t"$raw_cv"\n\t\t\tsrcVar2\t\t"$half"\n\t\t\tresultVar\t"$packed"\n\t\t}\n'
-            '\t\tInt\n\t\t{\n\t\t\tsrcVar1\t\t"$packed"\n\t\t\tresultVar\t"$packed"\n\t\t}\n'
+            '\t\tMultiply\n\t\t{\n\t\t\tsrcVar1\t\t"$raw_cv"\n\t\t\tsrcVar2\t\t"$one_m"\n\t\t\tresultVar\t"$scaled"\n\t\t}\n'
+            '\t\tAdd\n\t\t{\n\t\t\tsrcVar1\t\t"$scaled"\n\t\t\tsrcVar2\t\t"$half"\n\t\t\tresultVar\t"$scaled"\n\t\t}\n'
+            '\t\tInt\n\t\t{\n\t\t\tsrcVar1\t\t"$scaled"\n\t\t\tresultVar\t"$cand_packed"\n\t\t}\n'
+            '\t\tLessOrEqual\n\t\t{\n\t\t\tsrcVar1\t\t\t"$raw_cv"\n\t\t\tsrcVar2\t\t\t"$max_frac"\n\t\t\tresultVar\t\t"$packed"\n\t\t\tLessEqualVar\t"$cand_packed"\n\t\t\tgreaterVar\t\t"$packed"\n\t\t}\n'
+            '\t\tLessOrEqual\n\t\t{\n\t\t\tsrcVar1\t\t\t"$packed"\n\t\t\tsrcVar2\t\t\t"$zero"\n\t\t\tresultVar\t\t"$packed"\n\t\t\tLessEqualVar\t"$zero"\n\t\t\tgreaterVar\t\t"$packed"\n\t\t}\n'
             '\t\tDivide\n\t\t{\n\t\t\tsrcVar1\t\t"$packed"\n\t\t\tsrcVar2\t\t"$thousand"\n\t\t\tresultVar\t"$hi_tmp"\n\t\t}\n'
             '\t\tAdd\n\t\t{\n\t\t\tsrcVar1\t\t"$hi_tmp"\n\t\t\tsrcVar2\t\t"$eps"\n\t\t\tresultVar\t"$hi_tmp"\n\t\t}\n'
             '\t\tInt\n\t\t{\n\t\t\tsrcVar1\t\t"$hi_tmp"\n\t\t\tresultVar\t"$hi_val"\n\t\t}\n'
@@ -719,6 +722,8 @@ def build_hud_anim_vmt(
         '\t"$time"\t\t\t\t0.0\n'
         f'\t"$raw_cv"\t\t\t{raw_cv_init}\n'
         '\t"$norm"\t\t\t\t0.0\n'
+        '\t"$scaled"\t\t\t0.0\n'
+        '\t"$cand_packed"\t\t0.0\n'
         '\t"$packed"\t\t\t0.0\n'
         '\t"$hi_tmp"\t\t\t0.0\n'
         '\t"$hi_val"\t\t\t0.0\n'
@@ -747,6 +752,8 @@ def build_hud_anim_vmt(
         '\t"$ten"\t\t\t\t10.0\n'
         '\t"$thousand"\t\t\t1000.0\n'
         '\t"$ten_k"\t\t\t10000.0\n'
+        '\t"$one_m"\t\t\t1000000.0\n'
+        '\t"$max_frac"\t\t\t0.9999994\n'
         '\t"$eps"\t\t\t\t0.0001\n'
         '\t"$bias"\t\t\t\t1.05\n'
         '\t"$neg_hundred"\t\t-100.0\n'
@@ -803,6 +810,9 @@ def build_hudscriptedmode_res(*, extra_panels: str = "", include_elem00_hitmarke
             '\t\t"zpos"\t\t"4"',
             '\t\t"ControlName"\t"Label"',
             '\t\t"visible"\t"0"',
+            '\t\t"paintbackground"\t"0"',
+            '\t\t"paintborder"\t"0"',
+            '\t\t"bgcolor_override"\t"0 0 0 0"',
             '\t\t"fgcolor_override"\t"0 0 0 0"',
             "\t}",
             "",
@@ -819,6 +829,9 @@ def build_hudscriptedmode_res(*, extra_panels: str = "", include_elem00_hitmarke
             '\t\t"ControlName"\t"ImagePanel"',
             '\t\t"visible"\t"0"',
             '\t\t"enabled"\t"1"',
+            '\t\t"paintbackground"\t"0"',
+            '\t\t"paintborder"\t"0"',
+            '\t\t"fillcolor"\t"0 0 0 0"',
             '\t\t"drawcolor"\t"255 255 255 255"',
             "\t}",
             "",
@@ -834,6 +847,8 @@ def build_hudscriptedmode_res(*, extra_panels: str = "", include_elem00_hitmarke
             '\t\t"ControlName"\t"ImagePanel"',
             '\t\t"visible"\t"0"',
             '\t\t"enabled"\t"1"',
+            '\t\t"paintbackground"\t"0"',
+            '\t\t"paintborder"\t"0"',
             '\t\t"fillcolor"\t"0 0 0 0"',
             "\t}",
             "",
@@ -860,6 +875,9 @@ def build_hudscriptedmode_res(*, extra_panels: str = "", include_elem00_hitmarke
             '\t\t"zpos"\t\t"1"',
             '\t\t"ControlName"\t"Label"',
             '\t\t"visible"\t"0"',
+            '\t\t"paintbackground"\t"0"',
+            '\t\t"paintborder"\t"0"',
+            '\t\t"bgcolor_override"\t"0 0 0 0"',
             '\t\t"fgcolor_override"\t"0 0 0 0"',
             "\t}",
             "",
@@ -876,6 +894,9 @@ def build_hudscriptedmode_res(*, extra_panels: str = "", include_elem00_hitmarke
             '\t\t"ControlName"\t"ImagePanel"',
             '\t\t"visible"\t"0"',
             '\t\t"enabled"\t"1"',
+            '\t\t"paintbackground"\t"0"',
+            '\t\t"paintborder"\t"0"',
+            '\t\t"fillcolor"\t"0 0 0 0"',
             f'\t\t"drawcolor"\t"{draw_rgba}"',
             "\t}",
             "",
@@ -891,6 +912,8 @@ def build_hudscriptedmode_res(*, extra_panels: str = "", include_elem00_hitmarke
             '\t\t"ControlName"\t"ImagePanel"',
             '\t\t"visible"\t"0"',
             '\t\t"enabled"\t"1"',
+            '\t\t"paintbackground"\t"0"',
+            '\t\t"paintborder"\t"0"',
             '\t\t"fillcolor"\t"0 0 0 0"',
             "\t}",
         ]
@@ -2332,9 +2355,17 @@ __RING_ENTRIES__
 \t}
 \tif (needSiHi)
 \t{
-\t\tcmd += format("%s %d;", "__HUD_CVAR_PACKED_2__", h * 1000 + s);
+\t\tlocal curDsp = 0.0;
+\t\tif (self._hudPrimed)
+\t\t{
+\t\t\ttry { curDsp = Convars.GetFloat("__HUD_CVAR_PACKED_2__"); } catch (eDsp) {}
+\t\t}
+\t\tif (!self._hudPrimed || curDsp < 1.0)
+\t\t{
+\t\t\tcmd += format("%s 0.%03d%03d;", "__HUD_CVAR_PACKED_2__", h, s);
+\t\t}
 \t}
-\tif (!self.SendClientCmd(host, cmd, 0.0)) return false;
+\tif (cmd != "" && !self.SendClientCmd(host, cmd, 0.0)) return false;
 \tself._cmdLastCi = c;
 \tself._cmdLastSi = s;
 \tself._cmdLastHi = h;
@@ -2352,18 +2383,20 @@ __RING_ENTRIES__
 \tlocal self = ::AAA_DmgHud;
 \tif (!self.CFG.hud_enabled || !self._hudPrimed) return;
 \tif (self._cmdLastSi < 0 || self._cmdLastHi < 0) return;
-\tlocal expected = self._cmdLastHi * 1000 + self._cmdLastSi;
+\tlocal expected = (self._cmdLastHi * 1000 + self._cmdLastSi).tofloat() / 1000000.0;
+\tlocal cur = -1.0;
+\ttry { cur = Convars.GetFloat("__HUD_CVAR_PACKED_2__"); } catch (e) {}
+\t// Respect genuine vanilla integer DSP presets (e.g. underwater/explosion >= 1); VMT holds last valid count.
+\tif (cur >= 1.0) return;
 \tif (!force)
 \t{
-\t\tlocal cur = -1.0;
-\t\ttry { cur = Convars.GetFloat("__HUD_CVAR_PACKED_2__"); } catch (e) {}
-\t\tif (cur >= 0.0 && (cur - expected) <= 0.4 && (expected - cur) <= 0.4) return;
+\t\tif (cur >= 0.0 && (cur - expected) <= 0.0000004 && (expected - cur) <= 0.0000004) return;
 \t}
 \tlocal host = null;
 \ttry { host = GetListenServerHost(); } catch (e2) {}
 \tif (host != null && host.IsValid())
 \t{
-\t\tself.SendClientCmd(host, format("%s %d;", "__HUD_CVAR_PACKED_2__", expected), 0.0);
+\t\tself.SendClientCmd(host, format("%s 0.%03d%03d;", "__HUD_CVAR_PACKED_2__", self._cmdLastHi, self._cmdLastSi), 0.0);
 \t}
 };
 
@@ -4828,7 +4861,7 @@ __RING_ENTRIES__
 \t\tlocal cvStr = "?";
 \t\tlocal cv2Str = "?";
 \t\ttry { cvStr = Convars.GetClientConvarValue("__HUD_CVAR_PACKED__", p.GetEntityIndex()); } catch (e5) {}
-\t\ttry { cv2Str = format("%.0f", Convars.GetFloat("__HUD_CVAR_PACKED_2__")); } catch (e6) {}
+\t\ttry { cv2Str = format("%.6f", Convars.GetFloat("__HUD_CVAR_PACKED_2__")); } catch (e6) {}
 \t\tClientPrint(p, 5, format("[DmgHudChk %s %s] fn=%d/%d ch=%d->%d intro=%d primed=%d ci=%d si=%d hi=%d cmds=%d cv='%s/%s' s02=0x%X s07=0x%X s11=0x%X s14=0x%X err='%s'",
 \t\t\tself.VERSION,
 \t\t\tself.CFG.hud_scale,
