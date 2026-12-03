@@ -1,6 +1,6 @@
 # Optional Popup Menu Addon — Steam 创意工坊说明
 
-发布产物：`dist/Damage_Kill_HUD_Popup_Menu_Optional_v0.0.1.vpk`（仅含 `scripts/clientmenu.txt`，完整保留原版投票菜单）
+发布产物：`dist/Damage_Kill_HUD_Popup_Menu_Optional_v0.0.2.vpk`（仅含 `scripts/clientmenu.txt`，完整保留原版投票菜单）
 
 **建议标题：**
 `3D Damage & Hitmarkers - Optional Popup Menu | 可选原生弹窗设置菜单`

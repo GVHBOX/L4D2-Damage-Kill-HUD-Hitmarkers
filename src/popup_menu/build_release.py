@@ -12,7 +12,7 @@ Design highlights:
     into state-branched ClientMenu blocks (0 extra ConVars, 0 side effects).
 
 Produces:
-  - `workshop_releases/damage_kill_hud_popup_menu/dist/Damage_Kill_HUD_Popup_Menu_Optional_v0.0.1.vpk`
+  - `dist/Damage_Kill_HUD_Popup_Menu_Optional_v0.0.2.vpk`
   - `workshop_releases/damage_kill_hud_popup_menu/preview.jpg` (512x512 cover)
   - `workshop_releases/damage_kill_hud_popup_menu/staging/`
 """
@@ -35,7 +35,7 @@ sys.path.insert(0, str(SRC_ROOT / "shared"))
 from workshop_pack import build_workshop_vpk  # noqa: E402
 
 VANILLA_CLIENTMENU = RELEASE_DIR / "assets" / "clientmenu_vanilla.txt"
-RELEASE_VERSION_NUM = "0.0.1"
+RELEASE_VERSION_NUM = "0.0.2"
 RELEASE_VERSION_TAG = f"v{RELEASE_VERSION_NUM}"
 OUT_VPK_NAME = f"Damage_Kill_HUD_Popup_Menu_Optional_{RELEASE_VERSION_TAG}.vpk"
 MAIN_PACK_URL = "https://steamcommunity.com/sharedfiles/filedetails/?id=3849650006"
