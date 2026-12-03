@@ -1,0 +1,595 @@
+// COD MW19 3-Tier Fluid Hitmarker (White Hit / Red Headshot / Gold SI Kill) + 2D Audio
+// Architecture v12 (120 FPS CurrentTime-delta + Phase Bias Proxy via hudlayout.res + name2):
+//   - Type 1 (White Single X): ALL non-headshot hits (bullets, melee, fire burn, blasts, shove).
+//   - Type 2 (Red Single X):   Headshot hits (CI / SI / Witch).
+//   - Type 3 (Yellow Double):  Special Infected / Tank / Witch kills (overrides Red Headshot).
+//   - Common Infected death events removed to keep horde spray rhythm clean.
+// Chat commands: !hm (toggle), !hmtest (3-tier demo), !hmchk (inspect state)
+
+if (!("AAA_Hitmarker" in getroottable()))
+{
+	::AAA_Hitmarker <- {
+		CFG = {
+			enabled = true,
+			enable_visual = true,
+			enable_sound = true,
+			ignore_fire_dot = false,
+			fire_cooldown = 0.11,
+			ignore_shove = false,
+			sound_cooldown = 0.042,
+			priority_hold = 0.05,
+			snd_body_pool = [
+				"loud/aaa_hitmarker/hm_body_3.mp3",
+				"loud/aaa_hitmarker/hm_body_4.mp3",
+				"loud/aaa_hitmarker/hm_body_5.mp3",
+				"loud/aaa_hitmarker/hm_body_6.mp3",
+				"loud/aaa_hitmarker/hm_body_7.mp3",
+				"loud/aaa_hitmarker/hm_body_8.mp3",
+				"loud/aaa_hitmarker/hm_body_9.mp3",
+				"loud/aaa_hitmarker/hm_body_10.mp3",
+			],
+			snd_head = "loud/aaa_hitmarker/hm_head.mp3",
+			snd_si_kill = "loud/aaa_hitmarker/hm_sikill.mp3",
+		},
+
+		TIERS = {
+			NONE = 0,
+			BODY = 1,
+			HEAD = 2,
+			SI_KILL = 3,
+		},
+
+		_pointCmd = null,
+		_sndIdx = { body = 0, head = 0, si = 0 },
+
+		_markerCount = RandomInt(10, 800),
+		_seq = 0,
+		_lastBodySnd = 0.0,
+		_lastHeadSnd = 0.0,
+		_lastKillSnd = 0.0,
+		_lastFireDot = -99.0,
+		_lastTier = 0,
+		_lastTierTime = 0.0,
+
+		_flushScheduled = false,
+		_pendingPlayer = null,
+		_pendingTier = 0,
+		_pendingHeadshot = false,
+		_pendingSiKill = false,
+
+		_dbgHits = 0,
+		_dbgVis = 0,
+		_dbgSnd = 0,
+		_dbgInfHurt = 0,
+		_dbgPlyHurt = 0,
+		_dbgFirePassed = 0,
+		_dbgFireBlocked = 0,
+		_dbgLastNonFireType = 0,
+		_dbgLastCmd = "",
+		_precachedSounds = false,
+		_clearScheduled = false,
+		_clearDeadline = 0.0,
+	};
+}
+if (!("_precachedSounds" in ::AAA_Hitmarker)) ::AAA_Hitmarker._precachedSounds <- false;
+if (!("_clearScheduled" in ::AAA_Hitmarker)) ::AAA_Hitmarker._clearScheduled <- false;
+if (!("_clearDeadline" in ::AAA_Hitmarker)) ::AAA_Hitmarker._clearDeadline <- 0.0;
+if (!("_lastFireDot" in ::AAA_Hitmarker)) ::AAA_Hitmarker._lastFireDot <- -99.0;
+if (!("_dbgInfHurt" in ::AAA_Hitmarker)) ::AAA_Hitmarker._dbgInfHurt <- 0;
+if (!("_dbgPlyHurt" in ::AAA_Hitmarker)) ::AAA_Hitmarker._dbgPlyHurt <- 0;
+if (!("_dbgFirePassed" in ::AAA_Hitmarker)) ::AAA_Hitmarker._dbgFirePassed <- 0;
+if (!("_dbgFireBlocked" in ::AAA_Hitmarker)) ::AAA_Hitmarker._dbgFireBlocked <- 0;
+if (!("_dbgLastNonFireType" in ::AAA_Hitmarker)) ::AAA_Hitmarker._dbgLastNonFireType <- 0;
+if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown <- 0.11;
+
+::AAA_Hitmarker.ScheduleCode <- function(code, delay)
+{
+	local w = Entities.First();
+	if (w != null && w.IsValid())
+	{
+		DoEntFire("!self", "RunScriptCode", code, delay, null, w);
+	}
+	else
+	{
+		EntFire("worldspawn", "RunScriptCode", code, delay);
+	}
+};
+
+::AAA_Hitmarker.IsLocalHumanSurvivor <- function(ent)
+{
+	if (ent == null || !ent.IsValid()) return false;
+	if (!ent.IsPlayer()) return false;
+	if (!ent.IsSurvivor()) return false;
+	if (IsPlayerABot(ent)) return false;
+	return true;
+};
+
+::AAA_Hitmarker.EnsurePointCmd <- function()
+{
+	local self = ::AAA_Hitmarker;
+	if (self._pointCmd != null && self._pointCmd.IsValid()) return self._pointCmd;
+	local tname = "_aaa_hm_clientcmd";
+	local ent = Entities.FindByName(null, tname);
+	if (ent == null || !ent.IsValid())
+	{
+		try {
+			ent = SpawnEntityFromTable("point_clientcommand", { targetname = tname });
+		} catch (e) {
+			printl("[AAA_Hitmarker] EnsurePointCmd ERR: " + e);
+		}
+	}
+	self._pointCmd = ent;
+	return ent;
+};
+
+::AAA_Hitmarker.SendClientCmd <- function(player, cmd, delay = 0.0)
+{
+	local self = ::AAA_Hitmarker;
+	local pc = self.EnsurePointCmd();
+	if (pc == null || !pc.IsValid()) return;
+	local target = (player != null && player.IsValid()) ? player : GetListenServerHost();
+	if (target == null || !target.IsValid()) return;
+	DoEntFire("!self", "Command", cmd, delay, target, pc);
+};
+
+::AAA_Hitmarker.NextSoundPath <- function(kind)
+{
+	local self = ::AAA_Hitmarker;
+	if (kind == "si") return self.CFG.snd_si_kill;
+	if (kind == "head") return self.CFG.snd_head;
+	local arr = self.CFG.snd_body_pool;
+	local idx = self._sndIdx.body % arr.len();
+	self._sndIdx.body = (idx + 1) % arr.len();
+	return arr[idx];
+};
+
+::AAA_Hitmarker.PrecacheAudio <- function()
+{
+	local self = ::AAA_Hitmarker;
+	if (self._precachedSounds) return;
+	local paths = clone self.CFG.snd_body_pool;
+	paths.append(self.CFG.snd_head);
+	paths.append(self.CFG.snd_si_kill);
+	foreach (snd in paths)
+	{
+		try
+		{
+			if (!IsSoundPrecached(snd)) PrecacheSound(snd);
+		}
+		catch (e)
+		{
+			try { PrecacheSound(snd); } catch (e2) {}
+		}
+	}
+	self._precachedSounds = true;
+};
+
+::AAA_Hitmarker.Init <- function()
+{
+	local self = ::AAA_Hitmarker;
+	self.PrecacheAudio();
+	self.EnsurePointCmd();
+};
+
+::AAA_Hitmarker.CheckClearDecimal <- function()
+{
+	local self = ::AAA_Hitmarker;
+	self._clearScheduled = false;
+	if (!self.CFG.enabled || !self.CFG.enable_visual) return;
+	local rem = self._clearDeadline - Time();
+	if (rem > 0.02)
+	{
+		self._clearScheduled = true;
+		self.ScheduleCode("::AAA_Hitmarker.CheckClearDecimal()", rem + 0.02);
+		return;
+	}
+	local host = GetListenServerHost();
+	if (host != null && host.IsValid())
+	{
+		self.SendClientCmd(host, "name2 " + self._markerCount + ";", 0.0);
+	}
+};
+
+::AAA_Hitmarker.Dispatch <- function(player, tier, isHeadshot, isSpecialKill)
+{
+	local self = ::AAA_Hitmarker;
+	if (!self.CFG.enabled) return;
+	if (!self.IsLocalHumanSurvivor(player)) return;
+
+	self.Init();
+	local now = Time();
+	local cmd = "";
+
+	if (self.CFG.enable_visual)
+	{
+		local allowVisual = (tier >= self._lastTier) || ((now - self._lastTierTime) >= self.CFG.priority_hold);
+		if (allowVisual)
+		{
+			self._lastTier = tier;
+			self._lastTierTime = now;
+			self._seq += 1;
+			self._dbgVis += 1;
+			self._markerCount = (self._markerCount % 899) + 1;
+			local valStr = self._markerCount + "." + tier + "5";
+			cmd += ("name2 " + valStr + ";");
+			self._clearDeadline = now + 0.85;
+			if (!self._clearScheduled)
+			{
+				self._clearScheduled = true;
+				self.ScheduleCode("::AAA_Hitmarker.CheckClearDecimal()", 0.86);
+			}
+		}
+	}
+
+	if (self.CFG.enable_sound)
+	{
+		local sndPath = null;
+		if (tier == self.TIERS.SI_KILL || isSpecialKill)
+		{
+			if ((now - self._lastKillSnd) >= 0.055)
+			{
+				self._lastKillSnd = now;
+				sndPath = self.NextSoundPath("si");
+			}
+		}
+		else if (tier == self.TIERS.HEAD || isHeadshot)
+		{
+			if ((now - self._lastHeadSnd) >= 0.045)
+			{
+				self._lastHeadSnd = now;
+				sndPath = self.NextSoundPath("head");
+			}
+		}
+		else if ((now - self._lastBodySnd) >= self.CFG.sound_cooldown)
+		{
+			self._lastBodySnd = now;
+			sndPath = self.NextSoundPath("body");
+		}
+		if (sndPath != null)
+		{
+			self._dbgSnd += 1;
+			cmd += ("playgamesound " + sndPath + ";");
+		}
+	}
+
+	if (cmd != "")
+	{
+		self._dbgLastCmd = cmd;
+		self.SendClientCmd(player, cmd, 0.0);
+	}
+};
+
+::AAA_Hitmarker.FlushTick <- function()
+{
+	local self = ::AAA_Hitmarker;
+	self._flushScheduled = false;
+	local p = self._pendingPlayer;
+	local t = self._pendingTier;
+	local hs = self._pendingHeadshot;
+	local si = self._pendingSiKill;
+	self._pendingPlayer = null;
+	self._pendingTier = 0;
+	self._pendingHeadshot = false;
+	self._pendingSiKill = false;
+	if (p != null && t > 0)
+	{
+		self.Dispatch(p, t, hs, si);
+	}
+};
+
+::AAA_Hitmarker.QueueTrigger <- function(attacker, tier, isHeadshot = false, isSpecialKill = false)
+{
+	local self = ::AAA_Hitmarker;
+	if (!self.CFG.enabled) return;
+	if (!self.IsLocalHumanSurvivor(attacker)) return;
+
+	self._dbgHits += 1;
+	self._pendingPlayer = attacker;
+	if (tier > self._pendingTier) self._pendingTier = tier;
+	if (isHeadshot) self._pendingHeadshot = true;
+	if (isSpecialKill) self._pendingSiKill = true;
+
+	if (!self._flushScheduled)
+	{
+		self._flushScheduled = true;
+		self.ScheduleCode("::AAA_Hitmarker.FlushTick()", 0.0);
+	}
+};
+
+::AAA_Hitmarker.IsShoveDamage <- function(attacker, dmgType)
+{
+	if (dmgType != 128) return false;
+	local aw = attacker.GetActiveWeapon();
+	if (aw != null && aw.IsValid())
+	{
+		if (aw.GetClassname() == "weapon_melee" && NetProps.GetPropInt(aw, "m_bInMeleeSwing") > 0)
+			return false;
+	}
+	return true;
+};
+
+::AAA_Hitmarker.IsFireDotDamage <- function(dmgType)
+{
+	return ((dmgType & 0x200008) != 0 && (dmgType & 0x20000002) == 0);
+};
+
+::AAA_Hitmarker.AllowHurtEvent <- function(attacker, dmgType)
+{
+	local self = ::AAA_Hitmarker;
+	if (self.CFG.ignore_shove && self.IsShoveDamage(attacker, dmgType)) return false;
+	if (self.IsFireDotDamage(dmgType))
+	{
+		if (self.CFG.ignore_fire_dot)
+		{
+			self._dbgFireBlocked += 1;
+			return false;
+		}
+		local now = Time();
+		if ((now - self._lastFireDot) < self.CFG.fire_cooldown)
+		{
+			self._dbgFireBlocked += 1;
+			return false;
+		}
+		self._lastFireDot = now;
+		self._dbgFirePassed += 1;
+		return true;
+	}
+	self._dbgLastNonFireType = dmgType;
+	return true;
+};
+
+::AAA_Hitmarker.TryTriggerHurt <- function(attacker, params, amtKey)
+{
+	local self = ::AAA_Hitmarker;
+	local dmgType = ("type" in params) ? params.type : 0;
+	local amt = (amtKey in params) ? params[amtKey] : 1;
+	// Allow shoves (DMG_CLUB 128) and CInferno fire ticks even when damage truncates to int 0
+	if (amt <= 0 && (dmgType & 128) == 0 && !self.IsFireDotDamage(dmgType)) return;
+	if (!self.AllowHurtEvent(attacker, dmgType)) return;
+
+	local hg = ("hitgroup" in params) ? params.hitgroup : 0;
+	local isHs = (hg == 1);
+	self.QueueTrigger(attacker, isHs ? self.TIERS.HEAD : self.TIERS.BODY, isHs, false);
+};
+
+::AAA_Hitmarker.OnGameEvent_round_start <- function(params)
+{
+	local self = ::AAA_Hitmarker;
+	self._pointCmd = null;
+	self._seq += 1;
+	self._lastTier = 0;
+	self._lastTierTime = 0.0;
+	self._lastBodySnd = 0.0;
+	self._lastHeadSnd = 0.0;
+	self._lastKillSnd = 0.0;
+	self._lastFireDot = -99.0;
+	self._flushScheduled = false;
+	self._pendingPlayer = null;
+	self._pendingTier = 0;
+	self._pendingHeadshot = false;
+	self._pendingSiKill = false;
+	self._dbgHits = 0;
+	self._dbgVis = 0;
+	self._dbgSnd = 0;
+	self._dbgInfHurt = 0;
+	self._dbgPlyHurt = 0;
+	self._dbgFirePassed = 0;
+	self._dbgFireBlocked = 0;
+	self._dbgLastNonFireType = 0;
+	self._dbgLastCmd = "";
+	self._precachedSounds = false;
+	self._clearScheduled = false;
+	self._clearDeadline = 0.0;
+	self.Init();
+};
+
+::AAA_Hitmarker.OnGameEvent_player_spawn <- function(params)
+{
+	local self = ::AAA_Hitmarker;
+	if (!("userid" in params)) return;
+	local p = GetPlayerFromUserID(params.userid);
+	if (self.IsLocalHumanSurvivor(p))
+	{
+		self.Init();
+		self.SendClientCmd(p, "name2 " + self._markerCount + ";", 0.15);
+	}
+};
+
+::AAA_Hitmarker.OnGameEvent_infected_hurt <- function(params)
+{
+	local self = ::AAA_Hitmarker;
+	if (!self.CFG.enabled) return;
+	if (!("attacker" in params)) return;
+	local attacker = GetPlayerFromUserID(params.attacker);
+	if (!self.IsLocalHumanSurvivor(attacker)) return;
+	self._dbgInfHurt += 1;
+
+	self.TryTriggerHurt(attacker, params, "amount");
+};
+
+::AAA_Hitmarker.OnGameEvent_player_hurt <- function(params)
+{
+	local self = ::AAA_Hitmarker;
+	if (!self.CFG.enabled) return;
+	if (!("attacker" in params) || !("userid" in params)) return;
+	local attacker = GetPlayerFromUserID(params.attacker);
+	local victim = GetPlayerFromUserID(params.userid);
+	if (!self.IsLocalHumanSurvivor(attacker)) return;
+	if (victim == null || !victim.IsValid() || victim == attacker || victim.IsSurvivor()) return;
+	if (victim.GetZombieType() == 8 && victim.IsIncapacitated()) return;
+	self._dbgPlyHurt += 1;
+
+	self.TryTriggerHurt(attacker, params, "dmg_health");
+};
+
+::AAA_Hitmarker.OnGameEvent_player_incapacitated <- function(params)
+{
+	// Tank death -> Tier 3 Gold Yellow SI Kill
+	local self = ::AAA_Hitmarker;
+	if (!self.CFG.enabled) return;
+	if (!("attacker" in params) || !("userid" in params)) return;
+	local attacker = GetPlayerFromUserID(params.attacker);
+	local victim = GetPlayerFromUserID(params.userid);
+	if (!self.IsLocalHumanSurvivor(attacker)) return;
+	if (victim == null || !victim.IsValid() || victim.GetZombieType() != 8) return;
+
+	local isHs = NetProps.GetPropInt(victim, "m_LastHitGroup") == 1;
+	self.QueueTrigger(attacker, self.TIERS.SI_KILL, isHs, true);
+};
+
+::AAA_Hitmarker.OnGameEvent_player_death <- function(params)
+{
+	// ONLY Special Infected & Witch kills trigger Gold Yellow (CI deaths intentionally excluded!)
+	local self = ::AAA_Hitmarker;
+	if (!self.CFG.enabled) return;
+	if (!("attacker" in params)) return;
+	local attacker = GetPlayerFromUserID(params.attacker);
+	if (!self.IsLocalHumanSurvivor(attacker)) return;
+
+	if ("userid" in params)
+	{
+		local victim = GetPlayerFromUserID(params.userid);
+		if (victim == null || !victim.IsValid() || victim == attacker || victim.IsSurvivor()) return;
+		if (victim.GetZombieType() == 8) return; // Tank handled in player_incapacitated
+	}
+	else if ("entityid" in params)
+	{
+		local ent = EntIndexToHScript(params.entityid);
+		if (ent == null || !ent.IsValid() || ent.GetClassname() != "witch")
+			return;
+	}
+	else
+	{
+		return;
+	}
+
+	local isHs = ("headshot" in params) && (params.headshot == true || params.headshot == 1);
+	self.QueueTrigger(attacker, self.TIERS.SI_KILL, isHs, true);
+};
+
+::AAA_Hitmarker.OnGameEvent_witch_killed <- function(params)
+{
+	local self = ::AAA_Hitmarker;
+	if (!self.CFG.enabled) return;
+	if (!("userid" in params)) return;
+	local attacker = GetPlayerFromUserID(params.userid);
+	if (!self.IsLocalHumanSurvivor(attacker)) return;
+	local oneShot = ("oneshot" in params) && (params.oneshot == true || params.oneshot == 1);
+	self.QueueTrigger(attacker, self.TIERS.SI_KILL, oneShot, true);
+};
+
+::AAA_Hitmarker.RunQuickDemo <- function(p)
+{
+	local self = ::AAA_Hitmarker;
+	if (!self.IsLocalHumanSurvivor(p)) return;
+	self._lastTier = 0;
+	self._lastTierTime = 0.0;
+	self.ScheduleCode("::AAA_Hitmarker.Dispatch(GetListenServerHost(), 1, false, false)", 0.05);
+	self.ScheduleCode("::AAA_Hitmarker.Dispatch(GetListenServerHost(), 2, true, false)", 0.40);
+	self.ScheduleCode("::AAA_Hitmarker.Dispatch(GetListenServerHost(), 1, false, false)", 0.75);
+	self.ScheduleCode("::AAA_Hitmarker.Dispatch(GetListenServerHost(), 3, false, true)", 1.45);
+};
+
+::AAA_Hitmarker.SyncPrefsToDmgHud <- function()
+{
+	local self = ::AAA_Hitmarker;
+	local rt = getroottable();
+	if ("AAA_DmgHud" in rt && typeof(rt.AAA_DmgHud) == "table")
+	{
+		local dh = rt.AAA_DmgHud;
+		if ("CFG" in dh)
+		{
+			dh.CFG.hm_enabled <- self.CFG.enabled ? true : false;
+			dh.CFG.hm_sound <- self.CFG.enable_sound ? true : false;
+		}
+		if ("SavePrefsToDisk" in dh) dh.SavePrefsToDisk();
+	}
+};
+
+::AAA_Hitmarker.OnGameEvent_player_say <- function(params)
+{
+	local self = ::AAA_Hitmarker;
+	if (!("userid" in params) || !("text" in params)) return;
+	local p = GetPlayerFromUserID(params.userid);
+	if (!self.IsLocalHumanSurvivor(p)) return;
+	local txt = strip(params.text.tolower());
+	if (txt == "!hm")
+	{
+		self.CFG.enabled = !self.CFG.enabled;
+		if (!self.CFG.enabled)
+		{
+			self._flushScheduled = false;
+			self._clearScheduled = false;
+			self._pendingPlayer = null;
+			self._pendingTier = 0;
+			self._pendingHeadshot = false;
+			self._pendingSiKill = false;
+			self.SendClientCmd(p, "name2 " + self._markerCount + ";", 0.0);
+		}
+		self.SyncPrefsToDmgHud();
+		if ("AAA_DmgHud" in getroottable() && "UpdateScriptedHud" in ::AAA_DmgHud) ::AAA_DmgHud.UpdateScriptedHud(true);
+		ClientPrint(p, 5, self.CFG.enabled ? "[Hitmarker v0.2.1] Enabled (saved)" : "[Hitmarker v0.2.1] Disabled (saved)");
+	}
+	else if (txt == "!hmsfx" || txt == "!hmsound")
+	{
+		self.CFG.enable_sound = !self.CFG.enable_sound;
+		self.SyncPrefsToDmgHud();
+		ClientPrint(p, 5, self.CFG.enable_sound ? "[Hitmarker v0.2.1] Hit SFX: ON (saved)" : "[Hitmarker v0.2.1] Hit SFX: OFF (visual X kept, saved)");
+	}
+	else if (txt == "!hmfire")
+	{
+		self.CFG.ignore_fire_dot = !self.CFG.ignore_fire_dot;
+		local rt = getroottable();
+		if ("AAA_DmgHud" in rt && "CFG" in rt.AAA_DmgHud) rt.AAA_DmgHud.CFG.ignore_fire_dot = self.CFG.ignore_fire_dot;
+		self.SyncPrefsToDmgHud();
+		ClientPrint(p, 5, self.CFG.ignore_fire_dot ? "[Hitmarker v0.2.1] Fire DOT Hitmarker: OFF (saved)" : format("[Hitmarker v0.2.1] Fire DOT Hitmarker: ON (%.2fs, saved)", self.CFG.fire_cooldown));
+	}
+	else if (txt == "!hmchk")
+	{
+		local pc = (self._pointCmd != null && self._pointCmd.IsValid()) ? "OK" : "NULL";
+		local n2 = Convars.GetClientConvarValue("name2", p.GetEntityIndex());
+		ClientPrint(p, 5, "[HM v0.2.1] on=" + (self.CFG.enabled ? 1 : 0) + " sfx=" + (self.CFG.enable_sound ? 1 : 0) + " pc=" + pc + " fire=" + (self.CFG.ignore_fire_dot ? 0 : 1) + " hits=" + self._dbgHits + " vis=" + self._dbgVis + " snd=" + self._dbgSnd + " n2=" + n2);
+		ClientPrint(p, 5, "[HM v0.2.1] inf=" + self._dbgInfHurt + " ply=" + self._dbgPlyHurt + " fOk=" + self._dbgFirePassed + " fBlk=" + self._dbgFireBlocked + " nf=" + self._dbgLastNonFireType + " last=" + self._dbgLastCmd);
+	}
+	else if (txt == "!hmtest")
+	{
+		local nBody = self.CFG.snd_body_pool.len();
+		ClientPrint(p, 5, "[Hitmarker v0.2.1] " + nBody + "-Way Drum Body -> Head MW Crunch -> SI Helmet Thump");
+		self._lastTier = 0;
+		self._lastTierTime = 0.0;
+		for (local i = 0; i < nBody; i += 1)
+		{
+			local t = i * 0.22;
+			if (i == 0) self.Dispatch(p, self.TIERS.BODY, false, false);
+			else self.ScheduleCode("::AAA_Hitmarker.Dispatch(GetListenServerHost(), 1, false, false)", t);
+		}
+		self.ScheduleCode("::AAA_Hitmarker.Dispatch(GetListenServerHost(), 2, true, false)", nBody * 0.22 + 0.20);
+		self.ScheduleCode("::AAA_Hitmarker.Dispatch(GetListenServerHost(), 3, false, true)", nBody * 0.22 + 0.62);
+	}
+};
+
+::AAA_Hitmarker.PrimeHostConVar <- function()
+{
+	local self = ::AAA_Hitmarker;
+	if (self._dbgHits > 0) return;
+	local host = null;
+	try { host = GetListenServerHost(); } catch (e) {}
+	if (self.IsLocalHumanSurvivor(host))
+	{
+		self.Init();
+		self.SendClientCmd(host, "name2 " + self._markerCount + ";", 0.0);
+	}
+};
+
+::AAA_Hitmarker.EnsureHooks <- function()
+{
+	local self = ::AAA_Hitmarker;
+	__CollectEventCallbacks(self, "OnGameEvent_", "GameEventCallbacks", RegisterScriptGameEventListener);
+};
+
+::AAA_Hitmarker.EnsureHooks();
+::AAA_Hitmarker.Init();
+if ("AAA_DmgHud" in getroottable() && "ApplyHitmarkerPrefs" in ::AAA_DmgHud) ::AAA_DmgHud.ApplyHitmarkerPrefs();
+::AAA_Hitmarker.ScheduleCode("::AAA_Hitmarker.EnsureHooks(); ::AAA_Hitmarker.PrimeHostConVar();", 0.35);
+::AAA_Hitmarker.ScheduleCode("::AAA_Hitmarker.EnsureHooks()", 1.25);
+printl("[AAA_Hitmarker] Ready v0.2.1 (8-way Drum Body SFX + Combat-Cut Mix)");

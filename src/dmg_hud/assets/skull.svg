@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Main Skull Cranium + Cheekbones + Jaw (optically sized to match 64x64 digit cap-height) -->
+  <path id="silhouette" fill="#ffffff" d="
+    M 128 52
+    C 82 52, 56 82, 56 121
+    C 56 143, 65 159, 78 168
+    L 78 188
+    C 78 199, 86 207, 97 207
+    L 159 207
+    C 170 207, 178 199, 178 188
+    L 178 168
+    C 191 159, 200 143, 200 121
+    C 200 82, 174 52, 128 52 Z"/>
+  <!-- Expressive Angled Eye Sockets -->
+  <path id="eye_left" fill="#0c0f14" d="
+    M 78 127
+    C 76 110, 90 100, 107 106
+    C 117 109, 120 124, 113 135
+    C 105 145, 81 142, 78 127 Z"/>
+  <path id="eye_right" fill="#0c0f14" d="
+    M 178 127
+    C 180 110, 166 100, 149 106
+    C 139 109, 136 124, 143 135
+    C 151 145, 175 142, 178 127 Z"/>
+  <!-- Nasal Cavity -->
+  <path id="nose" fill="#0c0f14" d="
+    M 128 139
+    C 121 150, 116 161, 120 166
+    C 122 169, 126 167, 128 164
+    C 130 167, 134 169, 136 166
+    C 140 161, 135 150, 128 139 Z"/>
+  <!-- Bold Teeth Slots -->
+  <rect x="99" y="182" width="10" height="27" rx="4" fill="#0c0f14"/>
+  <rect x="123" y="182" width="10" height="27" rx="4" fill="#0c0f14"/>
+  <rect x="147" y="182" width="10" height="27" rx="4" fill="#0c0f14"/>
+</svg>
