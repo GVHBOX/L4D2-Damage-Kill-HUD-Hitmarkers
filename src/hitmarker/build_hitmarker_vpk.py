@@ -40,6 +40,12 @@ BODY_SFX_FILES = (
 )
 HEAD_SFX_FILE = "hm_head.mp3"
 SIKILL_SFX_FILE = "hm_sikill.mp3"
+AUDIO_VOL_TIERS: tuple[tuple[int, float], ...] = (
+    (100, 0.0),
+    (75, -3.5),
+    (50, -7.5),
+    (25, -13.0),
+)
 SOUNDMIXERS_TXT = ASSETS_DIR / "soundmixers.txt"
 HUDLAYOUT_DEF = ASSETS_DIR / "hudlayout_def.res"
 DEV_DIR = PROJECT_DIR / "dev_files"
@@ -559,11 +565,18 @@ if (!("AAA_Hitmarker" in getroottable()))
 \t\t\tenabled = true,
 \t\t\tenable_visual = true,
 \t\t\tenable_sound = true,
+\t\t\tsound_volume = 100,
 \t\t\tignore_fire_dot = false,
 \t\t\tfire_cooldown = 0.11,
 \t\t\tignore_shove = false,
 \t\t\tsound_cooldown = 0.042,
 \t\t\tpriority_hold = 0.05,
+\t\t\tsnd_prefix = "__SND_PREFIX__",
+\t\t\tsnd_body_files = [
+__BODY_FILE_LINES__
+\t\t\t],
+\t\t\tsnd_head_file = "__HEAD_SFX__",
+\t\t\tsnd_si_kill_file = "__SIKILL_SFX__",
 \t\t\tsnd_body_pool = [
 __BODY_POOL_LINES__
 \t\t\t],
@@ -606,11 +619,20 @@ __BODY_POOL_LINES__
 \t\t_dbgLastNonFireType = 0,
 \t\t_dbgLastCmd = "",
 \t\t_precachedSounds = false,
+\t\t_precachedVols = {},
 \t\t_clearScheduled = false,
 \t\t_clearDeadline = 0.0,
 \t};
 }
 if (!("_precachedSounds" in ::AAA_Hitmarker)) ::AAA_Hitmarker._precachedSounds <- false;
+if (!("_precachedVols" in ::AAA_Hitmarker)) ::AAA_Hitmarker._precachedVols <- {};
+if (!("sound_volume" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.sound_volume <- 100;
+if (!("snd_prefix" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.snd_prefix <- "__SND_PREFIX__";
+if (!("snd_body_files" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.snd_body_files <- [
+__BODY_FILE_LINES__
+];
+if (!("snd_head_file" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.snd_head_file <- "__HEAD_SFX__";
+if (!("snd_si_kill_file" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.snd_si_kill_file <- "__SIKILL_SFX__";
 if (!("_clearScheduled" in ::AAA_Hitmarker)) ::AAA_Hitmarker._clearScheduled <- false;
 if (!("_clearDeadline" in ::AAA_Hitmarker)) ::AAA_Hitmarker._clearDeadline <- 0.0;
 if (!("_lastFireDot" in ::AAA_Hitmarker)) ::AAA_Hitmarker._lastFireDot <- -99.0;
@@ -671,26 +693,46 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 \tDoEntFire("!self", "Command", cmd, delay, target, pc);
 };
 
-::AAA_Hitmarker.NextSoundPath <- function(kind)
+::AAA_Hitmarker.NormalizeVolume <- function(vol)
 {
-\tlocal self = ::AAA_Hitmarker;
-\tif (kind == "si") return self.CFG.snd_si_kill;
-\tif (kind == "head") return self.CFG.snd_head;
-\tlocal arr = self.CFG.snd_body_pool;
-\tlocal idx = self._sndIdx.body % arr.len();
-\tself._sndIdx.body = (idx + 1) % arr.len();
-\treturn arr[idx];
+\tlocal v = 100;
+\ttry { v = vol.tointeger(); } catch (e) { v = 100; }
+\tif (v == 25 || v == 50 || v == 75 || v == 100) return v;
+\treturn 100;
 };
 
-::AAA_Hitmarker.PrecacheAudio <- function()
+::AAA_Hitmarker.ResolveSoundPath <- function(fileName, volOverride = null)
 {
 \tlocal self = ::AAA_Hitmarker;
-\tif (self._precachedSounds) return;
-\tlocal paths = clone self.CFG.snd_body_pool;
-\tpaths.append(self.CFG.snd_head);
-\tpaths.append(self.CFG.snd_si_kill);
-\tforeach (snd in paths)
+\tlocal v = self.NormalizeVolume((volOverride != null) ? volOverride : self.CFG.sound_volume);
+\tlocal sub = (v == 100) ? "" : ("v" + v + "/");
+\treturn self.CFG.snd_prefix + "/" + sub + fileName;
+};
+
+::AAA_Hitmarker.NextSoundPath <- function(kind, volOverride = null)
+{
+\tlocal self = ::AAA_Hitmarker;
+\tself.PrecacheAudio(volOverride);
+\tif (kind == "si") return self.ResolveSoundPath(self.CFG.snd_si_kill_file, volOverride);
+\tif (kind == "head") return self.ResolveSoundPath(self.CFG.snd_head_file, volOverride);
+\tlocal arr = self.CFG.snd_body_files;
+\tlocal idx = self._sndIdx.body % arr.len();
+\tself._sndIdx.body = (idx + 1) % arr.len();
+\treturn self.ResolveSoundPath(arr[idx], volOverride);
+};
+
+::AAA_Hitmarker.PrecacheAudio <- function(volOverride = null)
+{
+\tlocal self = ::AAA_Hitmarker;
+\tlocal v = self.NormalizeVolume((volOverride != null) ? volOverride : self.CFG.sound_volume);
+\tlocal vKey = "" + v;
+\tif ((vKey in self._precachedVols) && self._precachedVols[vKey]) return;
+\tlocal files = clone self.CFG.snd_body_files;
+\tfiles.append(self.CFG.snd_head_file);
+\tfiles.append(self.CFG.snd_si_kill_file);
+\tforeach (fn in files)
 \t{
+\t\tlocal snd = self.ResolveSoundPath(fn, v);
 \t\ttry
 \t\t{
 \t\t\tif (!IsSoundPrecached(snd)) PrecacheSound(snd);
@@ -700,6 +742,7 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 \t\t\ttry { PrecacheSound(snd); } catch (e2) {}
 \t\t}
 \t}
+\tself._precachedVols[vKey] <- true;
 \tself._precachedSounds = true;
 };
 
@@ -917,6 +960,7 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 \tself._dbgLastNonFireType = 0;
 \tself._dbgLastCmd = "";
 \tself._precachedSounds = false;
+\tself._precachedVols = {};
 \tself._clearScheduled = false;
 \tself._clearDeadline = 0.0;
 \tself.Init();
@@ -1040,6 +1084,7 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 \t\t{
 \t\t\tdh.CFG.hm_enabled <- self.CFG.enabled ? true : false;
 \t\t\tdh.CFG.hm_sound <- self.CFG.enable_sound ? true : false;
+\t\t\tdh.CFG.hm_vol <- self.NormalizeVolume(self.CFG.sound_volume);
 \t\t}
 \t\tif ("SavePrefsToDisk" in dh) dh.SavePrefsToDisk();
 \t}
@@ -1073,7 +1118,12 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 \t{
 \t\tself.CFG.enable_sound = !self.CFG.enable_sound;
 \t\tself.SyncPrefsToDmgHud();
-\t\tClientPrint(p, 5, self.CFG.enable_sound ? "[Hitmarker __VERSION_TAG__] Hit SFX: ON (saved)" : "[Hitmarker __VERSION_TAG__] Hit SFX: OFF (visual X kept, saved)");
+\t\tif (self.CFG.enable_sound)
+\t\t{
+\t\t\tself.SendClientCmd(p, "playgamesound " + self.NextSoundPath("body") + ";", 0.0);
+\t\t}
+\t\tlocal vPct = self.NormalizeVolume(self.CFG.sound_volume);
+\t\tClientPrint(p, 5, self.CFG.enable_sound ? format("[Hitmarker __VERSION_TAG__] Hit SFX: ON (%d%%, saved)", vPct) : "[Hitmarker __VERSION_TAG__] Hit SFX: OFF (visual X kept, saved)");
 \t}
 \telse if (txt == "!hmfire")
 \t{
@@ -1087,7 +1137,7 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 \t{
 \t\tlocal pc = (self._pointCmd != null && self._pointCmd.IsValid()) ? "OK" : "NULL";
 \t\tlocal n2 = Convars.GetClientConvarValue("name2", p.GetEntityIndex());
-\t\tClientPrint(p, 5, "[HM __VERSION_TAG__] on=" + (self.CFG.enabled ? 1 : 0) + " sfx=" + (self.CFG.enable_sound ? 1 : 0) + " pc=" + pc + " fire=" + (self.CFG.ignore_fire_dot ? 0 : 1) + " hits=" + self._dbgHits + " vis=" + self._dbgVis + " snd=" + self._dbgSnd + " n2=" + n2);
+\t\tClientPrint(p, 5, "[HM __VERSION_TAG__] on=" + (self.CFG.enabled ? 1 : 0) + " sfx=" + (self.CFG.enable_sound ? 1 : 0) + " vol=" + self.NormalizeVolume(self.CFG.sound_volume) + "% pc=" + pc + " fire=" + (self.CFG.ignore_fire_dot ? 0 : 1) + " hits=" + self._dbgHits + " vis=" + self._dbgVis + " snd=" + self._dbgSnd + " n2=" + n2);
 \t\tClientPrint(p, 5, "[HM __VERSION_TAG__] inf=" + self._dbgInfHurt + " ply=" + self._dbgPlyHurt + " fOk=" + self._dbgFirePassed + " fBlk=" + self._dbgFireBlocked + " nf=" + self._dbgLastNonFireType + " last=" + self._dbgLastCmd);
 \t}
 \telse if (txt == "!hmtest")
@@ -1135,8 +1185,10 @@ printl("[AAA_Hitmarker] Ready __VERSION_TAG__ (8-way Drum Body SFX + Combat-Cut 
 """
     snd_dir = snd_prefix.strip("/")
     body_pool_lines = "\n".join(f'\t\t\t\t"{snd_dir}/{name}",' for name in BODY_SFX_FILES)
+    body_file_lines = "\n".join(f'\t\t\t\t"{name}",' for name in BODY_SFX_FILES)
     script = (
         script.replace("__BODY_POOL_LINES__", body_pool_lines)
+        .replace("__BODY_FILE_LINES__", body_file_lines)
         .replace("__SND_PREFIX__", snd_dir)
         .replace("__HEAD_SFX__", HEAD_SFX_FILE)
         .replace("__SIKILL_SFX__", SIKILL_SFX_FILE)
@@ -1297,13 +1349,20 @@ def _resolve_ffmpeg_exe() -> str:
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
-def encode_calibrated_mp3(wav_path: Path, gain_db: float, min_dur_s: float = 0.20) -> bytes:
+def encode_calibrated_mp3(
+    wav_path: Path,
+    gain_db: float,
+    min_dur_s: float = 0.20,
+    out_att_db: float = 0.0,
+) -> bytes:
     """Encode a lossless WAV to clean 44.1kHz mono 192kbps CBR MP3 with transparent loud mastering.
 
     Note: `engine.dll` (`SND_SetChannelVolume @ 0x1000d103`) hard-clamps channel gain at 255 (1.0 / 0 dB),
     so vanilla `LOUD` (`vol = 3.0`) caps at `1.0` (+4.4 dB over vanilla gunfire `0.60`, NOT +9.54 dB).
     We therefore master cleanly in float64 with a transparent soft-knee ceiling at -0.6 dBFS (zero
-    inter-sample MP3 clipping) and pad to >= 200ms (>= 8 MPEG frames) for Miles MP3 decoder safety.
+    inter-sample MP3 clipping), optionally apply post-limiter output attenuation `out_att_db` for
+    perceptual volume tiers (keeping identical timbre across 25/50/75/100%), and pad to >= 200ms
+    (>= 8 MPEG frames) for Miles MP3 decoder safety.
     """
     import io
     import wave
@@ -1332,6 +1391,8 @@ def encode_calibrated_mp3(wav_path: Path, gain_db: float, min_dur_s: float = 0.2
     over = mag > knee
     if np.any(over):
         sig[over] = np.sign(sig[over]) * (knee + head * np.tanh((mag[over] - knee) / head))
+    if out_att_db < 0.0:
+        sig = sig * (10.0 ** (out_att_db / 20.0))
     min_samples = int(sr * min_dur_s)
     if len(sig) < min_samples:
         sig = np.concatenate([sig, np.zeros(min_samples - len(sig), dtype=np.float64)])
@@ -1445,7 +1506,11 @@ def build_shared_asset_entries(
             if not wav_path.is_file():
                 raise FileNotFoundError(f"Missing lossless WAV SFX source: {wav_path}")
             gain_db = 5.0 if snd_name in BODY_SFX_FILES else (3.5 if snd_name == HEAD_SFX_FILE else 2.2)
-            entries[f"sound/{snd_prefix}/{snd_name}"] = encode_calibrated_mp3(wav_path, gain_db, min_dur_s=0.20)
+            for vol_pct, att_db in AUDIO_VOL_TIERS:
+                sub = "" if vol_pct == 100 else f"v{vol_pct}/"
+                entries[f"sound/{snd_prefix}/{sub}{snd_name}"] = encode_calibrated_mp3(
+                    wav_path, gain_db, min_dur_s=0.20, out_att_db=att_db
+                )
         else:
             snd_path = SFX_DIR / snd_name
             if not snd_path.is_file():

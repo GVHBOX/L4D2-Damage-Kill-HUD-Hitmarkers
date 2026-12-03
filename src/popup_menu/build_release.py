@@ -12,7 +12,7 @@ Design highlights:
     into state-branched ClientMenu blocks (0 extra ConVars, 0 side effects).
 
 Produces:
-  - `dist/Damage_Kill_HUD_Popup_Menu_Optional_v0.0.2.vpk`
+  - `dist/Damage_Kill_HUD_Popup_Menu_Optional_v0.0.4.vpk`
   - `workshop_releases/damage_kill_hud_popup_menu/preview.jpg` (512x512 cover)
   - `workshop_releases/damage_kill_hud_popup_menu/staging/`
 """
@@ -35,7 +35,7 @@ sys.path.insert(0, str(SRC_ROOT / "shared"))
 from workshop_pack import build_workshop_vpk  # noqa: E402
 
 VANILLA_CLIENTMENU = RELEASE_DIR / "assets" / "clientmenu_vanilla.txt"
-RELEASE_VERSION_NUM = "0.0.2"
+RELEASE_VERSION_NUM = "0.0.4"
 RELEASE_VERSION_TAG = f"v{RELEASE_VERSION_NUM}"
 OUT_VPK_NAME = f"Damage_Kill_HUD_Popup_Menu_Optional_{RELEASE_VERSION_TAG}.vpk"
 MAIN_PACK_URL = "https://steamcommunity.com/sharedfiles/filedetails/?id=3849650006"
@@ -106,7 +106,7 @@ def generate_dmghud_clientmenu_blocks() -> str:
             ],
         ))
 
-        # Feature Toggles Hub (1-3 options | divider | 5 = << Back)
+        # Feature Toggles Hub (1-4 options | divider | 5 = << Back)
         blocks.append(_fmt_menu_block(
             f"DmgHudSw_{tag}",
             "功能开关" if is_cn else "Toggles",
@@ -115,7 +115,9 @@ def generate_dmghud_clientmenu_blocks() -> str:
                  "核心开关" if is_cn else "Core Toggles"),
                 ("2", f"scripted_user_func dh,page,2,{lang}",
                  "细节开关" if is_cn else "Detail Toggles"),
-                ("3", f"scripted_user_func dh,toggles_default,sw,{lang}",
+                ("3", f"scripted_user_func dh,page,audio,{lang}",
+                 "音效与音量" if is_cn else "Audio & Volume"),
+                ("4", f"scripted_user_func dh,toggles_default,sw,{lang}",
                  "恢复默认" if is_cn else "Reset Default"),
                 ("5", f"scripted_user_func dh,page,main,{lang}",
                  "<< 返回" if is_cn else "<< Back"),
@@ -162,6 +164,27 @@ def generate_dmghud_clientmenu_blocks() -> str:
                          "<< 返回" if is_cn else "<< Back"),
                     ]
                     blocks.append(_fmt_menu_block(name, title, items))
+
+        # Audio & Volume (Hit SFX on/off, Hit Vol, UI SFX on/off, UI Vol | divider | 5 = << Back) — 2*4*2*4 = 64 states
+        for hs in (0, 1):
+            for hv in (25, 50, 75, 100):
+                for us in (0, 1):
+                    for uv in (25, 50, 75, 100):
+                        name = f"DmgHudAud_{tag}_{hs}_{hv}_{us}_{uv}"
+                        title = "音效与音量" if is_cn else "Audio & Volume"
+                        items = [
+                            ("1", f"scripted_user_func dh,13,audio,{lang}",
+                             f"打击反馈音效  [{st(hs)}]" if is_cn else f"Hitmarker SFX  [{st(hs)}]"),
+                            ("2", f"scripted_user_func dh,14,audio,{lang}",
+                             f"打击音量  [{hv}%]" if is_cn else f"Hitmarker Vol  [{hv}%]"),
+                            ("3", f"scripted_user_func dh,15,audio,{lang}",
+                             f"菜单按键音效  [{st(us)}]" if is_cn else f"Menu UI SFX  [{st(us)}]"),
+                            ("4", f"scripted_user_func dh,16,audio,{lang}",
+                             f"菜单音量  [{uv}%]" if is_cn else f"Menu UI Vol  [{uv}%]"),
+                            ("5", f"scripted_user_func dh,page,sw,{lang}",
+                             "<< 返回" if is_cn else "<< Back"),
+                        ]
+                        blocks.append(_fmt_menu_block(name, title, items))
 
         # Appearance Hub (1-3 options | divider | 5 = << Back)
         blocks.append(_fmt_menu_block(
@@ -306,6 +329,8 @@ def build_clientmenu_txt() -> bytes:
         "DmgHud1_CN_1111", "DmgHud1_EN_1111",
         "DmgHud1_CN_1110", "DmgHud1_EN_1110",
         "DmgHud2_CN_111", "DmgHud2_EN_111",
+        "DmgHudAud_CN_1_100_1_100", "DmgHudAud_EN_1_100_1_100",
+        "DmgHudAud_CN_1_50_0_25", "DmgHudAud_EN_1_50_0_25",
         "DmgHudStyle_CN", "DmgHudStyle_EN",
         "DmgHudText_CN_light_m", "DmgHudText_EN_light_m",
         "DmgHudLay_CN_bot_1080p", "DmgHudLay_EN_bot_1080p",

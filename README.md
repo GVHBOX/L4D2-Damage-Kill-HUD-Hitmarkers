@@ -61,8 +61,8 @@ python build_all.py
 ```
 
 构建完成后，产物会输出至 `dist/`（同时在 `staging/` 生成未打包镜像）：
-- `dist/Damage_Kill_HUD_Hitmarker_Workshop_v0.0.3.vpk` — 二合一主包
-- `dist/Damage_Kill_HUD_Popup_Menu_Optional_v0.0.2.vpk` — 可选 `1–5` 键原生弹窗菜单扩展包
+- `dist/Damage_Kill_HUD_Hitmarker_Workshop_v0.0.4.vpk` — 二合一主包
+- `dist/Damage_Kill_HUD_Popup_Menu_Optional_v0.0.4.vpk` — 可选 `1–5` 键原生弹窗菜单扩展包
 
 ---
 

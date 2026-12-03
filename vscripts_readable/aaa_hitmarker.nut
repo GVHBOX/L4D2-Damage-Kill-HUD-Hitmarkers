@@ -13,11 +13,25 @@ if (!("AAA_Hitmarker" in getroottable()))
 			enabled = true,
 			enable_visual = true,
 			enable_sound = true,
+			sound_volume = 100,
 			ignore_fire_dot = false,
 			fire_cooldown = 0.11,
 			ignore_shove = false,
 			sound_cooldown = 0.042,
 			priority_hold = 0.05,
+			snd_prefix = "loud/aaa_hitmarker",
+			snd_body_files = [
+				"hm_body_3.mp3",
+				"hm_body_4.mp3",
+				"hm_body_5.mp3",
+				"hm_body_6.mp3",
+				"hm_body_7.mp3",
+				"hm_body_8.mp3",
+				"hm_body_9.mp3",
+				"hm_body_10.mp3",
+			],
+			snd_head_file = "hm_head.mp3",
+			snd_si_kill_file = "hm_sikill.mp3",
 			snd_body_pool = [
 				"loud/aaa_hitmarker/hm_body_3.mp3",
 				"loud/aaa_hitmarker/hm_body_4.mp3",
@@ -67,11 +81,27 @@ if (!("AAA_Hitmarker" in getroottable()))
 		_dbgLastNonFireType = 0,
 		_dbgLastCmd = "",
 		_precachedSounds = false,
+		_precachedVols = {},
 		_clearScheduled = false,
 		_clearDeadline = 0.0,
 	};
 }
 if (!("_precachedSounds" in ::AAA_Hitmarker)) ::AAA_Hitmarker._precachedSounds <- false;
+if (!("_precachedVols" in ::AAA_Hitmarker)) ::AAA_Hitmarker._precachedVols <- {};
+if (!("sound_volume" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.sound_volume <- 100;
+if (!("snd_prefix" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.snd_prefix <- "loud/aaa_hitmarker";
+if (!("snd_body_files" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.snd_body_files <- [
+				"hm_body_3.mp3",
+				"hm_body_4.mp3",
+				"hm_body_5.mp3",
+				"hm_body_6.mp3",
+				"hm_body_7.mp3",
+				"hm_body_8.mp3",
+				"hm_body_9.mp3",
+				"hm_body_10.mp3",
+];
+if (!("snd_head_file" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.snd_head_file <- "hm_head.mp3";
+if (!("snd_si_kill_file" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.snd_si_kill_file <- "hm_sikill.mp3";
 if (!("_clearScheduled" in ::AAA_Hitmarker)) ::AAA_Hitmarker._clearScheduled <- false;
 if (!("_clearDeadline" in ::AAA_Hitmarker)) ::AAA_Hitmarker._clearDeadline <- 0.0;
 if (!("_lastFireDot" in ::AAA_Hitmarker)) ::AAA_Hitmarker._lastFireDot <- -99.0;
@@ -132,26 +162,46 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 	DoEntFire("!self", "Command", cmd, delay, target, pc);
 };
 
-::AAA_Hitmarker.NextSoundPath <- function(kind)
+::AAA_Hitmarker.NormalizeVolume <- function(vol)
 {
-	local self = ::AAA_Hitmarker;
-	if (kind == "si") return self.CFG.snd_si_kill;
-	if (kind == "head") return self.CFG.snd_head;
-	local arr = self.CFG.snd_body_pool;
-	local idx = self._sndIdx.body % arr.len();
-	self._sndIdx.body = (idx + 1) % arr.len();
-	return arr[idx];
+	local v = 100;
+	try { v = vol.tointeger(); } catch (e) { v = 100; }
+	if (v == 25 || v == 50 || v == 75 || v == 100) return v;
+	return 100;
 };
 
-::AAA_Hitmarker.PrecacheAudio <- function()
+::AAA_Hitmarker.ResolveSoundPath <- function(fileName, volOverride = null)
 {
 	local self = ::AAA_Hitmarker;
-	if (self._precachedSounds) return;
-	local paths = clone self.CFG.snd_body_pool;
-	paths.append(self.CFG.snd_head);
-	paths.append(self.CFG.snd_si_kill);
-	foreach (snd in paths)
+	local v = self.NormalizeVolume((volOverride != null) ? volOverride : self.CFG.sound_volume);
+	local sub = (v == 100) ? "" : ("v" + v + "/");
+	return self.CFG.snd_prefix + "/" + sub + fileName;
+};
+
+::AAA_Hitmarker.NextSoundPath <- function(kind, volOverride = null)
+{
+	local self = ::AAA_Hitmarker;
+	self.PrecacheAudio(volOverride);
+	if (kind == "si") return self.ResolveSoundPath(self.CFG.snd_si_kill_file, volOverride);
+	if (kind == "head") return self.ResolveSoundPath(self.CFG.snd_head_file, volOverride);
+	local arr = self.CFG.snd_body_files;
+	local idx = self._sndIdx.body % arr.len();
+	self._sndIdx.body = (idx + 1) % arr.len();
+	return self.ResolveSoundPath(arr[idx], volOverride);
+};
+
+::AAA_Hitmarker.PrecacheAudio <- function(volOverride = null)
+{
+	local self = ::AAA_Hitmarker;
+	local v = self.NormalizeVolume((volOverride != null) ? volOverride : self.CFG.sound_volume);
+	local vKey = "" + v;
+	if ((vKey in self._precachedVols) && self._precachedVols[vKey]) return;
+	local files = clone self.CFG.snd_body_files;
+	files.append(self.CFG.snd_head_file);
+	files.append(self.CFG.snd_si_kill_file);
+	foreach (fn in files)
 	{
+		local snd = self.ResolveSoundPath(fn, v);
 		try
 		{
 			if (!IsSoundPrecached(snd)) PrecacheSound(snd);
@@ -161,6 +211,7 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 			try { PrecacheSound(snd); } catch (e2) {}
 		}
 	}
+	self._precachedVols[vKey] <- true;
 	self._precachedSounds = true;
 };
 
@@ -378,6 +429,7 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 	self._dbgLastNonFireType = 0;
 	self._dbgLastCmd = "";
 	self._precachedSounds = false;
+	self._precachedVols = {};
 	self._clearScheduled = false;
 	self._clearDeadline = 0.0;
 	self.Init();
@@ -501,6 +553,7 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 		{
 			dh.CFG.hm_enabled <- self.CFG.enabled ? true : false;
 			dh.CFG.hm_sound <- self.CFG.enable_sound ? true : false;
+			dh.CFG.hm_vol <- self.NormalizeVolume(self.CFG.sound_volume);
 		}
 		if ("SavePrefsToDisk" in dh) dh.SavePrefsToDisk();
 	}
@@ -534,7 +587,12 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 	{
 		self.CFG.enable_sound = !self.CFG.enable_sound;
 		self.SyncPrefsToDmgHud();
-		ClientPrint(p, 5, self.CFG.enable_sound ? "[Hitmarker v0.2.1] Hit SFX: ON (saved)" : "[Hitmarker v0.2.1] Hit SFX: OFF (visual X kept, saved)");
+		if (self.CFG.enable_sound)
+		{
+			self.SendClientCmd(p, "playgamesound " + self.NextSoundPath("body") + ";", 0.0);
+		}
+		local vPct = self.NormalizeVolume(self.CFG.sound_volume);
+		ClientPrint(p, 5, self.CFG.enable_sound ? format("[Hitmarker v0.2.1] Hit SFX: ON (%d%%, saved)", vPct) : "[Hitmarker v0.2.1] Hit SFX: OFF (visual X kept, saved)");
 	}
 	else if (txt == "!hmfire")
 	{
@@ -548,7 +606,7 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 	{
 		local pc = (self._pointCmd != null && self._pointCmd.IsValid()) ? "OK" : "NULL";
 		local n2 = Convars.GetClientConvarValue("name2", p.GetEntityIndex());
-		ClientPrint(p, 5, "[HM v0.2.1] on=" + (self.CFG.enabled ? 1 : 0) + " sfx=" + (self.CFG.enable_sound ? 1 : 0) + " pc=" + pc + " fire=" + (self.CFG.ignore_fire_dot ? 0 : 1) + " hits=" + self._dbgHits + " vis=" + self._dbgVis + " snd=" + self._dbgSnd + " n2=" + n2);
+		ClientPrint(p, 5, "[HM v0.2.1] on=" + (self.CFG.enabled ? 1 : 0) + " sfx=" + (self.CFG.enable_sound ? 1 : 0) + " vol=" + self.NormalizeVolume(self.CFG.sound_volume) + "% pc=" + pc + " fire=" + (self.CFG.ignore_fire_dot ? 0 : 1) + " hits=" + self._dbgHits + " vis=" + self._dbgVis + " snd=" + self._dbgSnd + " n2=" + n2);
 		ClientPrint(p, 5, "[HM v0.2.1] inf=" + self._dbgInfHurt + " ply=" + self._dbgPlyHurt + " fOk=" + self._dbgFirePassed + " fBlk=" + self._dbgFireBlocked + " nf=" + self._dbgLastNonFireType + " last=" + self._dbgLastCmd);
 	}
 	else if (txt == "!hmtest")

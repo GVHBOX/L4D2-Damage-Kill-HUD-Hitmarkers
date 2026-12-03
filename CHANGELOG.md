@@ -4,6 +4,28 @@ Steam Workshop ID: `3849650006` (`https://steamcommunity.com/sharedfiles/filedet
 
 ---
 
+## v0.0.4 (2026-12-03) — 打击音效 & 菜单按键音 4 档独立调音量 + 菜单音效开关 / 4-Tier Volume Control for Hitmarker & Menu UI SFX
+
+### 更新内容（中文）
+- **新增「打击反馈音效」4 档独立音量调节（100% / 75% / 50% / 25%）**：
+  - 从 10 条无损 `.wav` 源文件按人耳对数响度曲线（`0 / -3.5 / -7.5 / -13.0 dB`）预烘焙 4 套纯净 MP3 置于 `sound/loud/aaa_hitmarker/`（含 `v75/v50/v25`），保持 **0 `soundmixers.txt` 冲突**与开黑不串音；每次切换档位立即试播一声真实命中音。
+  - 聊天快捷指令支持 `!hmvol`（循环切换）与 `!hmvol 100 / 75 / 50 / 25`（直选），自动永久存盘（`v=3` 配置向下兼容旧存档）。
+- **新增「菜单按键触感音」独立开关 + 4 档音量调节（100% / 75% / 50% / 25%）**：
+  - 5 条程序 DSP 菜单触感音同步提供 4 档响度与独立静音开关，支持 `!uisfx`（或 `!menusfx`）静音菜单音效、`!uivol`（或 `!menuvol 100/75/50/25`）调音量并实时试听。
+- **可选 `1–5` 键弹窗菜单同步升级至 `v0.0.4`**：
+  - 在「功能开关」下新增第 3 项「**音效与音量**」单页控制台（`1. 打击反馈音效 [开/关]`、`2. 打击音量 [100%]`、`3. 菜单按键音效 [开/关]`、`4. 菜单音量 [100%]`、分割线、`5. << 返回`），与 `!dmghud` 聊天菜单（`[13]~[16]`）完全同步。
+
+### Changes (English)
+- **Added 4-tier volume control (`100% / 75% / 50% / 25%`) for Hitmarker SFX**:
+  - Pre-mastered 4 perceptual loudness tiers (`0 / -3.5 / -7.5 / -13.0 dB`) from lossless `.wav` sources under `sound/loud/aaa_hitmarker/` (`v75/v50/v25`) with **zero `soundmixers.txt` override** and private per-player playback; plays a live hit preview on every volume change.
+  - Supports `!hmvol` (cycle) and `!hmvol 100 | 75 | 50 | 25` (direct set), auto-saved permanently to disk (`v=3` config backward-compatible with `v=2`).
+- **Added independent Menu UI tactile SFX ON/OFF toggle + 4-tier volume (`100% / 75% / 50% / 25%`)**:
+  - Mute or tune all 5 procedural menu clicks independently via `!uisfx` / `!menusfx` and `!uivol` / `!menuvol [100|75|50|25]` with instant audio preview.
+- **Updated Optional `1–5` Key Popup Menu to `v0.0.4`**:
+  - Added a dedicated **Audio & Volume** subpage under `Toggles` (`1. Hitmarker SFX [ON/OFF]`, `2. Hitmarker Vol [100%]`, `3. Menu UI SFX [ON/OFF]`, `4. Menu UI Vol [100%]`, divider, `5. << Back`), mirrored in `!dmghud` chat menu slots `[13]–[16]`.
+
+---
+
 ## v0.0.3 (2026-12-03) — 紧急修复：彻底消除击杀特感后的回声/发虚与准星黑底防护 / Hotfix: Zero Audio Echo & Hitmarker Background Hardening
 
 ### 更新内容（中文）
