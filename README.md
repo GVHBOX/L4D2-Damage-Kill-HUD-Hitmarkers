@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Steam Workshop](https://img.shields.io/badge/Steam%20Workshop-3849650006-1b2838.svg)](https://steamcommunity.com/sharedfiles/filedetails/?id=3849650006)
 
-适用于《求生之路 2》（Left 4 Dead 2）的 **120Hz 3D 悬浮伤害飘字、三色骷髅计数 HUD、特感/Boss 圆形血环、MW19 风格三阶准星打击反馈与定制战术音效**（纯原生 VScript 方案，零 HUD / 音效冲突）。
+把现代 FPS 的高刷打击感带进《求生之路 2》——订阅即用，不用改游戏目录。
 
 | 主包封面 | 可选弹窗菜单封面 |
 | :---: | :---: |
@@ -18,14 +18,36 @@
 
 ---
 
-## 核心特性
+## 功能与体验亮点
 
-- **120Hz 3D 悬浮伤害飘字 & 圆形血环**：白字普攻 / 红字爆头，击杀弹出绿（普感）/ 黄（特感）/ 粉（Tank & Witch）连跳骷髅计数；特感、Tank、Witch 附带 360° 进度血环；支持轻描边 / 粗描边 / 无描边与小/中/大字号。
-- **120Hz 三色骷髅常驻计数 HUD**：屏幕底部常驻统计，过关自动累计；开场过场动画自动隐藏（兼容官图与三方图 `point_viewcontrol*`），终章救援撤离不丢数；支持 5 种预设位置、4 档分辨率缩放（720p / 1080p / 2K / 4K）与 **`↑↓←→` 像素级微调（2/4/6/8/10/20px）**。
-- **120Hz 三阶准星打击反馈 X & 定制战术音效**：常规白 X（含燃烧瓶持续跳字）、爆头红 X、特感/Boss 击杀金双 X；10 条无损源软限幅母带打击音效（走原版 `LOUD` 满格通道，不压低原版枪声），支持独立开关静音。
-- **零冲突架构**：主包**完全不修改** `scripts/hudlayout.res`、`scripts/soundmixers.txt`、`scripts/clientmenu.txt`，可与 **B4BHUD 2.0**、**CSGO HUD**、**Admin Menu** 及绝大多数音效/混音/皮肤 Mod 零冲突共存。
-- **统一 `!dmghud`（`!dh`）设置菜单 + 永久存盘**：首页一键切换中/英文，配备程序 DSP 合成的 5 种按键触感音效，所有偏好自动保存至 `left4dead2/ems/aaa_dmg_hud_prefs.cfg`（重开游戏或新开战役不重置）。配套**可选轻量弹窗扩展包**，纯 `1–5` 键操作（横线分割，固定 `5` 键返回/关闭，无需绑定 `slot6/7`）。
-- **适用范围**：纯 Steam 创意工坊 VScript 方案，仅限**单人模式与本地主机（Local Host）**；本地开黑时队友需同步订阅。
+- **打中就跳 3D 伤害，暴击击杀一眼分辨**
+  - 普攻白字、爆头红字，120Hz 丝滑飘字不卡顿；击杀弹出连跳骷髅（绿＝普感、黄＝特感、粉＝Tank / Witch）。
+  - 特感、Tank、Witch 自带 360° 圆形血环，残血一目了然；支持轻描边 / 粗描边 / 无描边以及小、中、大三档字号。
+- **底部常驻三色骷髅计数栏，怎么摆你说了算**
+  - 实时统计整场战役的普感、特感、高危 Boss 击杀数，带 120Hz 弹跳动效，过关自动累计。
+  - 进图看开场过场动画时会自动隐藏，不挡画面；终章上救援载具撤离时计数照常保留、不归零。
+  - 内置 5 种预设位置、4 档屏幕缩放（720p / 1080p / 2K / 4K），还支持 **`↑↓←→` 像素级微调**（`2/4/6/8/10/20px` 步进），随便避开任何第三方 HUD。
+- **准星三阶打击反馈 + 定制打击音效**
+  - 普攻白 X（支持燃烧瓶持续跳字）、爆头红 X、特感/Boss 击杀金双 X，120Hz 贴合准星不遮挡视野。
+  - 自带 10 条定制打击音效，在枪声里清晰穿透且**不压低原版枪声**；不喜欢声音也可以单独静音，只保留准星 X。
+- **进游戏直接调，改完永久记住**
+  - 聊天框输入 `!dmghud` 或 `!dh` 即可打开设置菜单，首页直接中/英互切，每一步操作都有清脆的按键触感音效，所有分组都带一键恢复默认。
+  - 所有设置改完自动保存，退出重开游戏或另开新局都不会重置。
+  - 搭配**可选弹窗扩展包**后，全程只用键盘 **`1–5` 键**就能点选（选项和返回之间带横线分隔，所有子页固定按 `5` 返回、首页按 `5` 关闭），不用去控制台改键位。
+
+---
+
+## 兼容性、防冲突与服务器说明
+
+| 维度 | 说明与涉及文件 |
+| :--- | :--- |
+| **HUD 兼容性（零冲突）** | 主包**不覆写** `scripts/hudlayout.res`；三阶准星 Hitmarker 合并为 91 帧贴图挂载于原生 `resource/ui/hud/hudscriptedmode.res` 的 `Elem00Im`（`HUD_LEFT_TOP`）槽位，与 **B4BHUD 2.0**、**CSGO HUD** 及绝大多数第三方 HUD / `itempickup.res` 自定义准星 **0 冲突**。 |
+| **音效兼容性（零冲突）** | 主包**不覆写** `scripts/soundmixers.txt`；打击音效走原版内置 `LOUD` 混音通道（`sound/loud/aaa_hitmarker/*.mp3`），菜单按键音效走原版 `ui/` 纯干声通道（`sound/ui/aaa_dmg_hud/*.mp3`，`dsp=0`），与特感脚步增强、枪声平衡、自定义混音包 **0 冲突**。 |
+| **弹窗菜单兼容性** | 主包**不含** `scripts/clientmenu.txt`，与 **Admin Menu** **0 冲突**。原生弹窗已拆为独立可选包（`Damage_Kill_HUD_Popup_Menu_Optional`），仅修改 `scripts/clientmenu.txt`（完整保留原版投票菜单），仅与同类 `clientmenu.txt` Mod 冲突。 |
+| **已知潜在冲突** | 仅与极少数同样修改 `resource/ui/hud/hudscriptedmode.res` 的脚本 HUD Mod 冲突。脚本入口方面，`aaa_dmg_hud.nut` 内置对 `aaa_hitmarker.nut` 的自动补载，可兼容部分覆写 `director_base_addon.nut` 的脚本 Mod。 |
+| **单人 / 本地服 / 第三方服务器** | 本项目为纯 Steam 创意工坊 **VScript（Squirrel 2.2）** 方案，仅在**单人模式**与**本地主机（Local Host）**生效；本地联机时**所有队友必须同步订阅**。受引擎机制所限，**不支持官方服务器及未安装对应插件的第三方服务器**（如需服务器或客户端框架版，欢迎参考下方开源移植指南）。 |
+| **过场隐藏与防漂移机制** | 通过检测 `m_bInIntro`、`m_hViewEntity`（`point_viewcontrol*`）与 `m_Local.m_iHideHUD` 自动隐藏开场镜头 HUD；内置 `0.25s` `dsp_player` 防漂移校验及 `finale_vehicle_leaving` 重同步，防止撤离过场音效重置计数。 |
+| **配置持久化路径** | 全部设置写入 L4D2 原生沙盒文件 `left4dead2/ems/aaa_dmg_hud_prefs.cfg`（仅修改设置时写入一次，平时战斗过程零磁盘 I/O）。 |
 
 ---
 

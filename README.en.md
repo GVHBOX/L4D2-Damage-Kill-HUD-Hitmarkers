@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Steam Workshop](https://img.shields.io/badge/Steam%20Workshop-3849650006-1b2838.svg)](https://steamcommunity.com/sharedfiles/filedetails/?id=3849650006)
 
-120Hz 3D floating damage numbers, triple-skull persistent kill counter HUD, circular SI/Boss HP rings, and MW19-style 3-tier hitmarkers with custom tactical SFX for **Left 4 Dead 2** (pure Steam Workshop VScript, zero HUD/audio conflicts).
+Bring modern 120Hz FPS combat feedback straight into **Left 4 Dead 2**—subscribe and play, no game-folder edits required.
 
 | Main Pack Cover | Optional Popup Menu Cover |
 | :---: | :---: |
@@ -18,14 +18,36 @@
 
 ---
 
-## Key Features
+## Highlights & In-Game Feel
 
-- **120Hz 3D Floating Damage & Circular HP Rings**: Client-interpolated (`CInterpolatedVar`) `env_sprite` damage popups (white normal / red headshot), 3-tier rolling skull kill combos (Green Common / Yellow SI / Pink Tank & Witch), and 360° HP progress rings on SI & Bosses, with 3 outline styles and 3 font sizes.
-- **120Hz GPU-Driven Triple-Skull Counter HUD**: Persistent campaign kill tracker with 120Hz bounce animation, automatic hiding during official & custom opening camera cutscenes (`point_viewcontrol*`), rescue-escape `dsp_player` drift protection, 5 preset anchors, 4 resolution scales (`720p/1080p/2k/4k`), and live **`↑↓←→` pixel fine-tuning (`2/4/6/8/10/20 px`)**.
-- **120Hz 3-Tier MW19-Style Hitmarkers & Tactical SFX**: Combined 91-frame animated VTF hosted directly on native `Elem00Im` (`HUD_LEFT_TOP`)—white hit X (including Molotov burn ticks), red headshot X, gold double-X on SI/Boss kills—paired with 10 lossless-sourced, soft-limited tactical SFX routed via L4D2's vanilla `LOUD` mixgroup (preserving vanilla gunfire volume) with an independent SFX mute toggle (`!hmsfx`).
-- **Zero-Conflict Architecture**: The main pack does **not** override `scripts/hudlayout.res`, `scripts/soundmixers.txt`, or `scripts/clientmenu.txt`—compatible with **B4BHUD 2.0**, **CSGO HUD**, **Admin Menu**, and audio/soundmixer mods out of the box.
-- **Unified `!dmghud` (`!dh`) Menu & Permanent Disk Persistence**: Instant CN/EN switching on Page 1, 5 procedural DSP tactile UI button sounds, and automatic saving to `left4dead2/ems/aaa_dmg_hud_prefs.cfg`. Pairs with an optional lightweight `scripts/clientmenu.txt` popup addon using only keys `1–5` (visual divider above fixed key `5` Back/Close, no `slot6/7` binds required).
-- **Scope**: Pure Steam Workshop VScript solution for **Singleplayer & Local Server host** (all co-op teammates must subscribe).
+- **Crisp 120Hz 3D Damage Popups & Boss HP Rings**
+  - White normal damage, red headshots, and smooth 120Hz world-space popups; kills bounce a color-coded skull combo (Green = Common, Yellow = Special Infected, Pink = Tank / Witch).
+  - Special Infected, Tanks, and Witches display a 360° circular HP ring so remaining health is readable at a glance; choose from 3 outline styles (Light / Bold / None) and 3 text sizes.
+- **Persistent Triple-Skull Kill Counter You Can Place Anywhere**
+  - Tracks Common, Special, and Boss kills across the entire campaign with snappy 120Hz bounce animations.
+  - Automatically hides during opening map cutscenes and keeps your counts intact during finale rescue escapes.
+  - Offers 5 preset screen anchors, 4 resolution scales (`720p / 1080p / 2K / 4K`), and live **`↑↓←→` pixel nudging** (`2/4/6/8/10/20 px` steps) so it never overlaps your HUD.
+- **3-Tier Crosshair Hitmarkers & Custom Tactical SFX**
+  - White X on body/burn hits, red X on headshots, and gold double-X on SI/Boss kills—rendered cleanly at 120Hz around your crosshair.
+  - Includes 10 custom hitmarker sounds mastered to cut clearly over gunfire **without lowering vanilla weapon volume**, plus an independent mute toggle if you want visual-only hitmarkers.
+- **In-Game Settings Menu That Remembers Everything**
+  - Type `!dmghud` or `!dh` in chat to customize every toggle, style, and HUD position, with instant CN/EN language switching on Page 1, tactile button click sounds, and one-click Reset Default per category.
+  - Every preference saves automatically and survives restarts and new campaigns.
+  - With the **Optional Popup Menu addon**, navigate every page using only keys **`1–5`** (clean divider above key `5`, locked to `<< Back` on subpages and `Close` on Page 1)—no keybind tweaks needed.
+
+---
+
+## Compatibility, Conflict-Free Design & Server Scope
+
+| Area | Technical Details & Touched Files |
+| :--- | :--- |
+| **HUD Compatibility (Zero Conflict)** | Does **not** override `scripts/hudlayout.res`. All 3 hitmarker tiers are packed into a single 91-frame animated texture hosted on native `Elem00Im` (`HUD_LEFT_TOP`) inside `resource/ui/hud/hudscriptedmode.res`—**zero conflict** with **B4BHUD 2.0**, **CSGO HUD**, custom HUDs, and `itempickup.res` crosshairs. |
+| **Audio Compatibility (Zero Conflict)** | Does **not** override `scripts/soundmixers.txt`. Hitmarker SFX route through L4D2's vanilla `LOUD` mixgroup (`sound/loud/aaa_hitmarker/*.mp3`), and procedural UI menu clicks route through vanilla dry `ui/` (`sound/ui/aaa_dmg_hud/*.mp3`, `dsp=0`)—**zero conflict** with footstep, weapon, or soundmixer addons. |
+| **Popup Menu Compatibility** | The main pack does **not** include `scripts/clientmenu.txt` (**zero conflict** with **Admin Menu**). The popup UI is separated into `Damage_Kill_HUD_Popup_Menu_Optional`, which only extends `scripts/clientmenu.txt` (preserving stock vote menus) and conflicts only with other `clientmenu.txt` addons. |
+| **Known Potential Conflicts** | Only conflicts with rare mods that also modify `resource/ui/hud/hudscriptedmode.res`. For script entrypoints, `aaa_dmg_hud.nut` auto-bootstraps `aaa_hitmarker.nut` to stay resilient when other addons shadow `director_base_addon.nut`. |
+| **Singleplayer / Local / Dedicated Servers** | Pure Steam Workshop **VScript (Squirrel 2.2)** implementation: works in **Singleplayer** and **Local Server (Listen Host)** only (**all co-op teammates must subscribe**). Due to L4D2 engine rules, it **cannot run on official Valve servers or unmodded third-party dedicated servers** (see the Porting Guide below for Skeeto / SourceMod). |
+| **Cutscene Hiding & Escape Guard** | Automatically hides `HudScriptedMode` during intro cameras via `m_bInIntro`, `m_hViewEntity` (`point_viewcontrol*`), and `m_Local.m_iHideHUD`; includes a `0.25s` `dsp_player` drift watchdog and `finale_vehicle_leaving` re-sync so outro soundscapes never wipe SI/Boss counters. |
+| **Config Persistence Path** | Settings are saved via L4D2's native VScript sandbox to `left4dead2/ems/aaa_dmg_hud_prefs.cfg` (written once on change, zero disk I/O during combat). |
 
 ---
 
