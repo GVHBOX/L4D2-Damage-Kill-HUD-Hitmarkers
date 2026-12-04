@@ -31,9 +31,12 @@ if (!("AAA_DmgHud" in getroottable()))
 		},
 		CFG = {
 			enabled = true,
+			popup_mode = "all",     // "all" (dmg + k+1) | "kill" (k+1 only) | "skull" (pure skull icon, no digits)
 			show_common_dmg = true,
+			show_si_dmg = true,
 			show_target_hp = true,
 			hud_enabled = true,
+			hud_force = false,      // true when user explicitly toggled Kill HUD ON over a conflicting external HUD
 			hud_mode = "kills",     // "kills" = green💀 common + yellow💀 SI + pink💀 Tank/Witch
 			hud_pos = "bot",        // "bot" | "low" | "top" | "tr" | "tl"
 			hud_scale = "1080p",    // "720p" | "1080p" | "2k" | "4k"
@@ -73,6 +76,12 @@ if (!("AAA_DmgHud" in getroottable()))
 		_maxHpCache = {},
 		_killedBosses = {},
 		_killedBossHs = {},
+		_bossLastAttacker = {},
+		_propOwners = {},
+		_killedMeta = {},
+		_creditedKills = {},
+		_recentBlastSources = [],
+		_recentFireSources = [],
 		_lastAnonBossTime = -99.0,
 		_forcedChallenge = false,
 		_hudLastText = "",
@@ -102,6 +111,31 @@ if (!("AAA_DmgHud" in getroottable()))
 		_roundStartTime = 0.0,
 		_uiSfxPrecached = false,
 		_uiSfxPrecachedVols = {},
+		_origHudSetLayout = null,
+		_origHudPlace = null,
+		_inInternalHudApply = false,
+		_inInternalHudPlace = false,
+		_ownHudFields = {},
+		_ownActiveSlots = {},
+		_extHudFields = {},
+		_extHudPlace = {},
+		_lastExtHudTime = -99.0,
+		_hudBlanked = false,
+		_extHasKillConflict = false,
+		_autoYieldHud = false,
+		_userForcedHud = false,
+		_autoYieldNotified = false,
+		_hudConflictNotified = false,
+		_hudConflictSlot = -1,
+		_hudConflictName = "",
+		_lastPlaceCi = "",
+		_lastPlaceSi = "",
+		_lastPlaceHi = "",
+		_lastPlaceHm = false,
+		_ourUccFn = null,
+		_inUccFallback = false,
+		_lastUccTime = -99.0,
+		_lastUccArg = "",
 		_lastUiSfx = "nav",
 		UI_SFX_FILES = {
 			nav = "ui_nav.mp3",
@@ -148,6 +182,12 @@ else
 	if (!("_maxHpCache" in ::AAA_DmgHud)) ::AAA_DmgHud._maxHpCache <- {};
 	if (!("_killedBosses" in ::AAA_DmgHud)) ::AAA_DmgHud._killedBosses <- {};
 	if (!("_killedBossHs" in ::AAA_DmgHud)) ::AAA_DmgHud._killedBossHs <- {};
+	if (!("_bossLastAttacker" in ::AAA_DmgHud)) ::AAA_DmgHud._bossLastAttacker <- {};
+	if (!("_propOwners" in ::AAA_DmgHud)) ::AAA_DmgHud._propOwners <- {};
+	if (!("_killedMeta" in ::AAA_DmgHud)) ::AAA_DmgHud._killedMeta <- {};
+	if (!("_creditedKills" in ::AAA_DmgHud)) ::AAA_DmgHud._creditedKills <- {};
+	if (!("_recentBlastSources" in ::AAA_DmgHud)) ::AAA_DmgHud._recentBlastSources <- [];
+	if (!("_recentFireSources" in ::AAA_DmgHud)) ::AAA_DmgHud._recentFireSources <- [];
 	if (!("_lastAnonBossTime" in ::AAA_DmgHud)) ::AAA_DmgHud._lastAnonBossTime <- -99.0;
 	if (!("_forcedChallenge" in ::AAA_DmgHud)) ::AAA_DmgHud._forcedChallenge <- false;
 	if (!("_hudLastText" in ::AAA_DmgHud)) ::AAA_DmgHud._hudLastText <- "";
@@ -177,6 +217,31 @@ else
 	if (!("_roundStartTime" in ::AAA_DmgHud)) ::AAA_DmgHud._roundStartTime <- 0.0;
 	if (!("_uiSfxPrecached" in ::AAA_DmgHud)) ::AAA_DmgHud._uiSfxPrecached <- false;
 	if (!("_uiSfxPrecachedVols" in ::AAA_DmgHud)) ::AAA_DmgHud._uiSfxPrecachedVols <- {};
+	if (!("_origHudSetLayout" in ::AAA_DmgHud)) ::AAA_DmgHud._origHudSetLayout <- null;
+	if (!("_origHudPlace" in ::AAA_DmgHud)) ::AAA_DmgHud._origHudPlace <- null;
+	if (!("_inInternalHudApply" in ::AAA_DmgHud)) ::AAA_DmgHud._inInternalHudApply <- false;
+	if (!("_inInternalHudPlace" in ::AAA_DmgHud)) ::AAA_DmgHud._inInternalHudPlace <- false;
+	if (!("_ownHudFields" in ::AAA_DmgHud)) ::AAA_DmgHud._ownHudFields <- {};
+	if (!("_ownActiveSlots" in ::AAA_DmgHud)) ::AAA_DmgHud._ownActiveSlots <- {};
+	if (!("_extHudFields" in ::AAA_DmgHud)) ::AAA_DmgHud._extHudFields <- {};
+	if (!("_extHudPlace" in ::AAA_DmgHud)) ::AAA_DmgHud._extHudPlace <- {};
+	if (!("_lastExtHudTime" in ::AAA_DmgHud)) ::AAA_DmgHud._lastExtHudTime <- -99.0;
+	if (!("_hudBlanked" in ::AAA_DmgHud)) ::AAA_DmgHud._hudBlanked <- false;
+	if (!("_extHasKillConflict" in ::AAA_DmgHud)) ::AAA_DmgHud._extHasKillConflict <- false;
+	if (!("_autoYieldHud" in ::AAA_DmgHud)) ::AAA_DmgHud._autoYieldHud <- false;
+	if (!("_userForcedHud" in ::AAA_DmgHud)) ::AAA_DmgHud._userForcedHud <- false;
+	if (!("_autoYieldNotified" in ::AAA_DmgHud)) ::AAA_DmgHud._autoYieldNotified <- false;
+	if (!("_hudConflictNotified" in ::AAA_DmgHud)) ::AAA_DmgHud._hudConflictNotified <- false;
+	if (!("_hudConflictSlot" in ::AAA_DmgHud)) ::AAA_DmgHud._hudConflictSlot <- -1;
+	if (!("_hudConflictName" in ::AAA_DmgHud)) ::AAA_DmgHud._hudConflictName <- "";
+	if (!("_lastPlaceCi" in ::AAA_DmgHud)) ::AAA_DmgHud._lastPlaceCi <- "";
+	if (!("_lastPlaceSi" in ::AAA_DmgHud)) ::AAA_DmgHud._lastPlaceSi <- "";
+	if (!("_lastPlaceHi" in ::AAA_DmgHud)) ::AAA_DmgHud._lastPlaceHi <- "";
+	if (!("_lastPlaceHm" in ::AAA_DmgHud)) ::AAA_DmgHud._lastPlaceHm <- false;
+	if (!("_ourUccFn" in ::AAA_DmgHud)) ::AAA_DmgHud._ourUccFn <- null;
+	if (!("_inUccFallback" in ::AAA_DmgHud)) ::AAA_DmgHud._inUccFallback <- false;
+	if (!("_lastUccTime" in ::AAA_DmgHud)) ::AAA_DmgHud._lastUccTime <- -99.0;
+	if (!("_lastUccArg" in ::AAA_DmgHud)) ::AAA_DmgHud._lastUccArg <- "";
 	if (!("_lastUiSfx" in ::AAA_DmgHud)) ::AAA_DmgHud._lastUiSfx <- "nav";
 	::AAA_DmgHud.UI_SFX_FILES <- {
 		nav = "ui_nav.mp3",
@@ -194,12 +259,14 @@ else
 	};
 	if (!("col_pink" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.col_pink <- [233, 155, 155];
 	if (!("hud_enabled" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hud_enabled <- true;
+	if (!("hud_force" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hud_force <- false;
 	if (!("hud_mode" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hud_mode <- "kills";
 	if (!("hud_pos" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hud_pos <- "bot";
 	if (!("hud_scale" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hud_scale <- "1080p";
 	if (!("hud_off_x" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hud_off_x <- 0;
 	if (!("hud_off_y" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hud_off_y <- 0;
 	if (!("hud_step" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hud_step <- 6;
+	if (!("popup_mode" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.popup_mode <- "all";
 	if (!("menu_lang" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.menu_lang <- "cn";
 	if (!("hm_enabled" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_enabled <- true;
 	if (!("hm_sound" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_sound <- true;
@@ -1149,36 +1216,76 @@ else
 	return true;
 };
 
+::AAA_DmgHud.GetAllHumanSurvivors <- function()
+{
+	local self = ::AAA_DmgHud;
+	local out = [];
+	local p = null;
+	while ((p = Entities.FindByClassname(p, "player")) != null)
+	{
+		if (self.IsHumanSurvivor(p)) out.append(p);
+	}
+	if (out.len() == 0)
+	{
+		local host = null;
+		try { host = GetListenServerHost(); } catch (e) {}
+		if (host != null && host.IsValid()) out.append(host);
+	}
+	return out;
+};
+
+::AAA_DmgHud.SyncHudHidden <- function(forceCmd = false)
+{
+	local self = ::AAA_DmgHud;
+	if (!forceCmd && self._hudBlanked) return;
+	local humans = self.GetAllHumanSurvivors();
+	if (humans.len() == 0) return;
+	local cmd = "cl_ideal_spec_mode 5;";
+	foreach (p in humans)
+	{
+		self.SendClientCmd(p, cmd, 0.0);
+	}
+	self._hudBlanked = true;
+	self._cmdLastCi = -1;
+};
+
 ::AAA_DmgHud.SyncHudConVars <- function(ciVal, siVal, hiVal, forceCmd = false)
 {
 	local self = ::AAA_DmgHud;
 	local c = (ciVal < 0 ? 0 : (ciVal > 9999 ? 9999 : ciVal)).tointeger();
 	local s = (siVal < 0 ? 0 : (siVal > 999 ? 999 : siVal)).tointeger();
 	local h = (hiVal < 0 ? 0 : (hiVal > 999 ? 999 : hiVal)).tointeger();
-	local needCi = forceCmd || !self._hudPrimed || c != self._cmdLastCi;
+	local needCi = forceCmd || !self._hudPrimed || self._hudBlanked || c != self._cmdLastCi;
 	local needSiHi = forceCmd || !self._hudPrimed || s != self._cmdLastSi || h != self._cmdLastHi;
 	if (!needCi && !needSiHi) return true;
+	local humans = self.GetAllHumanSurvivors();
+	if (humans.len() == 0) return false;
 	local host = null;
 	try { host = GetListenServerHost(); } catch (e) {}
-	if (host == null || !host.IsValid()) return false;
-	local cmd = "";
-	if (needCi)
-	{
-		cmd += format("%s %d.%04d;", "cl_ideal_spec_mode", 4 + (c / 10000), c % 10000);
-	}
-	if (needSiHi)
+	local ciPart = needCi ? format("%s %d.%04d;", "cl_ideal_spec_mode", 4 + (c / 10000), c % 10000) : "";
+	local siHiPart = needSiHi ? format("%s 0.%03d%03d;", "dsp_player", h, s) : "";
+	local hostDspBusy = false;
+	if (needSiHi && self._hudPrimed)
 	{
 		local curDsp = 0.0;
-		if (self._hudPrimed)
+		try { curDsp = Convars.GetFloat("dsp_player"); } catch (eDsp) {}
+		if (curDsp >= 1.0) hostDspBusy = true;
+	}
+	local attempted = false;
+	local sentAny = false;
+	foreach (p in humans)
+	{
+		local isHost = (host != null && host.IsValid() && p == host);
+		local cmd = ciPart;
+		if (siHiPart != "" && (!isHost || !hostDspBusy)) cmd += siHiPart;
+		if (cmd != "")
 		{
-			try { curDsp = Convars.GetFloat("dsp_player"); } catch (eDsp) {}
-		}
-		if (!self._hudPrimed || curDsp < 1.0)
-		{
-			cmd += format("%s 0.%03d%03d;", "dsp_player", h, s);
+			attempted = true;
+			if (self.SendClientCmd(p, cmd, 0.0)) sentAny = true;
 		}
 	}
-	if (cmd != "" && !self.SendClientCmd(host, cmd, 0.0)) return false;
+	if (attempted && !sentAny) return false;
+	self._hudBlanked = false;
 	self._cmdLastCi = c;
 	self._cmdLastSi = s;
 	self._cmdLastHi = h;
@@ -1194,22 +1301,35 @@ else
 ::AAA_DmgHud.RestorePacked2IfDrifted <- function(force = false)
 {
 	local self = ::AAA_DmgHud;
-	if (!self.CFG.hud_enabled || !self._hudPrimed) return;
+	if (!self.CFG.hud_enabled || self._autoYieldHud || self._hudBlanked || !self._hudPrimed) return;
 	if (self._cmdLastSi < 0 || self._cmdLastHi < 0) return;
 	local expected = (self._cmdLastHi * 1000 + self._cmdLastSi).tofloat() / 1000000.0;
 	local cur = -1.0;
 	try { cur = Convars.GetFloat("dsp_player"); } catch (e) {}
 	// Respect genuine vanilla integer DSP presets (e.g. underwater/explosion >= 1); VMT holds last valid count.
-	if (cur >= 1.0) return;
-	if (!force)
-	{
-		if (cur >= 0.0 && (cur - expected) <= 0.0000004 && (expected - cur) <= 0.0000004) return;
-	}
+	local hostBusy = (cur >= 1.0);
+	local hostDrifted = (!hostBusy) && (cur < 0.0 || (cur - expected) > 0.0000004 || (expected - cur) > 0.0000004);
+	if (!force && !hostDrifted) return;
 	local host = null;
 	try { host = GetListenServerHost(); } catch (e2) {}
-	if (host != null && host.IsValid())
+	local packedCmd = format("%s 0.%03d%03d;", "dsp_player", self._cmdLastHi, self._cmdLastSi);
+	if (force)
 	{
-		self.SendClientCmd(host, format("%s 0.%03d%03d;", "dsp_player", self._cmdLastHi, self._cmdLastSi), 0.0);
+		local humans = self.GetAllHumanSurvivors();
+		local ciCmd = (self._cmdLastCi >= 0)
+			? format("%s %d.%04d;", "cl_ideal_spec_mode", 4 + (self._cmdLastCi / 10000), self._cmdLastCi % 10000)
+			: "";
+		foreach (p in humans)
+		{
+			local isHost = (host != null && host.IsValid() && p == host);
+			local cmd = ciCmd;
+			if (!isHost || !hostBusy) cmd += packedCmd;
+			if (cmd != "") self.SendClientCmd(p, cmd, 0.0);
+		}
+	}
+	else if (hostDrifted && host != null && host.IsValid())
+	{
+		self.SendClientCmd(host, packedCmd, 0.0);
 	}
 };
 
@@ -1225,6 +1345,7 @@ else
 	if (!introNow)
 	{
 		self.RestorePacked2IfDrifted(false);
+		self.CheckExternalHudOverwrite();
 	}
 	if (!self._guardScheduled)
 	{
@@ -1258,9 +1379,12 @@ else
 ::AAA_DmgHud.GetHudSlotIds <- function()
 {
 	local self = ::AAA_DmgHud;
-	// L4D2 server.dll enum order: 2=MID_TOP, 3=MID_BOT, 4=RIGHT_TOP, 5=RIGHT_BOT,
-	// 6=TICKER, 7=FAR_LEFT, 8=FAR_RIGHT, 9=MID_BOX, 10=SCORE_TITLE, 11..14=SCORE_1..4
+	// L4D2 server.dll enum order:
+	//   0=HUD_LEFT_TOP (left 100% vanilla free for external single-box VScript HUDs)
+	//   1..10, 12..14=Kill Counter HUD (13 slots)
+	//   11=HUD_SCORE_1 (Crosshair 3-Tier Hitmarker X — unused across all 3 LinGe HUD layout modes!)
 	return [
+		self.ResolveHudConst("HUD_LEFT_BOT", 1),
 		self.ResolveHudConst("HUD_MID_TOP", 2),
 		self.ResolveHudConst("HUD_MID_BOT", 3),
 		self.ResolveHudConst("HUD_RIGHT_TOP", 4),
@@ -1270,7 +1394,6 @@ else
 		self.ResolveHudConst("HUD_FAR_RIGHT", 8),
 		self.ResolveHudConst("HUD_MID_BOX", 9),
 		self.ResolveHudConst("HUD_SCORE_TITLE", 10),
-		self.ResolveHudConst("HUD_SCORE_1", 11),
 		self.ResolveHudConst("HUD_SCORE_2", 12),
 		self.ResolveHudConst("HUD_SCORE_3", 13),
 		self.ResolveHudConst("HUD_SCORE_4", 14),
@@ -1279,20 +1402,21 @@ else
 
 ::AAA_DmgHud.PlaceHudGroup <- function(layout, skullArrIdx, endArrIdx, dLen, gLeft)
 {
+	local self = ::AAA_DmgHud;
 	local boxSz = layout.boxSz;
 	local boxY = layout.boxY;
 	local boxW = layout.boxW;
 	local boxH = layout.boxH;
 	local slots = layout.slots;
 	local skullCx = gLeft + layout.skVisW * 0.5;
-	HUDPlace(slots[skullArrIdx], (skullCx - boxSz * 0.5 + 0.001) / 640.0, boxY, boxW, boxH);
+	self.CallNativeHudPlace(slots[skullArrIdx], (skullCx - boxSz * 0.5 + 0.001) / 640.0, boxY, boxW, boxH);
 
 	local firstCx = gLeft + layout.skVisW + layout.skGap + layout.digVisW * 0.5;
 	local startArr = (endArrIdx + 1) - dLen;
 	for (local idx = 0; idx < dLen; idx += 1)
 	{
 		local dCx = firstCx + idx * layout.digStep;
-		HUDPlace(slots[startArr + idx], (dCx - boxSz * 0.5 + 0.001) / 640.0, boxY, boxW, boxH);
+		self.CallNativeHudPlace(slots[startArr + idx], (dCx - boxSz * 0.5 + 0.001) / 640.0, boxY, boxW, boxH);
 	}
 };
 
@@ -1444,23 +1568,33 @@ else
 ::AAA_DmgHud.GetHudPrimaryState <- function()
 {
 	local self = ::AAA_DmgHud;
+	// Ensure host state is initialized (loads campaign-saved kills in solo/co-op)
 	local host = null;
 	try { host = GetListenServerHost(); } catch (e) {}
-	if (self.IsHumanSurvivor(host))
-	{
-		local hIdx = host.GetEntityIndex();
-		if (hIdx in self._pStats) return self._pStats[hIdx];
-		return self.GetPlayerState(host);
-	}
-	local best = null;
+	if (self.IsHumanSurvivor(host)) self.GetPlayerState(host);
+	// Aggregate across all human survivors so solo == personal kills and local co-op displays
+	// an aligned, identical squad total across every player's shared HudScriptedMode layout.
+	local totCi = 0;
+	local totSi = 0;
+	local totHi = 0;
+	local totK = 0;
+	local any = false;
 	foreach (_, st in self._pStats)
 	{
-		if (self.IsHumanSurvivor(st.player))
-		{
-			if (best == null || st.kills > best.kills) best = st;
-		}
+		any = true;
+		totCi += st.ciKills;
+		totSi += st.siKills;
+		totHi += ("hiKills" in st) ? st.hiKills : 0;
+		totK += st.kills;
 	}
-	return best;
+	if (!any) return null;
+	return {
+		player = host,
+		ciKills = totCi,
+		siKills = totSi,
+		hiKills = totHi,
+		kills = totK,
+	};
 };
 
 ::AAA_DmgHud.ReadHudPropInt <- function(gr, propName, idx)
@@ -1483,6 +1617,383 @@ else
 	return format("普感%d 特感%d 高危%d", ci, si, hi);
 };
 
+::AAA_DmgHud.ReportHudConflict <- function(slotId, extName = "")
+{
+	local self = ::AAA_DmgHud;
+	self._hudConflictSlot = slotId;
+	self._hudConflictName = extName;
+	if (self._hudConflictNotified) return;
+	self._hudConflictNotified = true;
+	local isCn = (self.CFG.menu_lang == "cn");
+	local msg = isCn
+		? format("[伤害HUD] 检测到其他脚本 HUD 占用了冲突槽位 (slot %d); 如需与排行榜/计分板 HUD 共存，输入 !dh 关闭「底部三色计数栏」即可同时保留对方 HUD + 3D飘字 + 准星命中 X!", slotId)
+		: format("[DmgHUD] Another VScript HUD uses slot %d. To coexist (keep their HUD + 3D Damage + Hitmarker X), type !dh and disable Bottom Kill HUD!", slotId);
+	local humans = self.GetAllHumanSurvivors();
+	foreach (p in humans)
+	{
+		ClientPrint(p, 5, msg);
+	}
+	printl("[AAA_DmgHud] HUDSetLayout conflict detected on slot " + slotId + " (" + extName + ")");
+};
+
+::AAA_DmgHud.ReportHudAutoYield <- function(slotId, extName = "")
+{
+	local self = ::AAA_DmgHud;
+	self._hudConflictSlot = slotId;
+	self._hudConflictName = extName;
+	if (self._autoYieldNotified) return;
+	local humans = self.GetAllHumanSurvivors();
+	if (humans.len() == 0)
+	{
+		printl("[AAA_DmgHud] Auto-yielded Bottom Kill HUD for external HUD on slot " + slotId + " (" + extName + ") [deferred chat notice]");
+		return;
+	}
+	self._autoYieldNotified = true;
+	local isCn = (self.CFG.menu_lang == "cn");
+	local cW = format("%c", 1);
+	local cO = format("%c", 4);
+	local msg = isCn
+		? (cO + "[伤害HUD] " + cW + "检测到其他脚本 HUD，底部计数栏已自动让位以共存 (3D飘字/血环/准星X正常)；输入 " + cO + "!dh 7" + cW + " 可强制切回并永久保存。")
+		: (cO + "[DmgHUD] " + cW + "External VScript HUD detected; Bottom Kill HUD auto-yielded (3D Damage / Hitmarker X stay active). Type " + cO + "!dh 7" + cW + " to switch back & save.");
+	foreach (p in humans)
+	{
+		ClientPrint(p, 3, msg);
+	}
+	printl("[AAA_DmgHud] Auto-yielded Bottom Kill HUD for external HUD on slot " + slotId + " (" + extName + ")");
+};
+
+::AAA_DmgHud.CallNativeHudPlace <- function(slot, x, y, w, h)
+{
+	local self = ::AAA_DmgHud;
+	self.EnsureHudProxyHook();
+	local rt = getroottable();
+	local fn = self._origHudPlace;
+	if (fn == null && ("HUDPlace" in rt) && rt.HUDPlace != self.WrappedHudPlace)
+	{
+		fn = rt.HUDPlace;
+	}
+	if (fn == null) return false;
+	self._inInternalHudPlace = true;
+	local ok = false;
+	try
+	{
+		fn.call(rt, slot, x, y, w, h);
+		ok = true;
+	}
+	catch (e) {}
+	self._inInternalHudPlace = false;
+	return ok;
+};
+
+::AAA_DmgHud.WrappedHudPlace <- function(slot, x, y, w, h)
+{
+	local self = ::AAA_DmgHud;
+	local rt = getroottable();
+	local orig = self._origHudPlace;
+	if (orig == null) return;
+	if (self._inInternalHudPlace) return orig.call(rt, slot, x, y, w, h);
+	// Generic recorder: remember ANY external mod's slot coordinates so yielding restores them 100%
+	self._extHudPlace[slot] <- [x, y, w, h];
+	self._lastExtHudTime = Time();
+	if (slot in self._ownActiveSlots) return;
+	self._inInternalHudPlace = true;
+	local res = null;
+	try { res = orig.call(rt, slot, x, y, w, h); } catch (e0) {}
+	self._inInternalHudPlace = false;
+	return res;
+};
+
+::AAA_DmgHud.ClearOwnSlotTextNetProps <- function(gr, activeSlots)
+{
+	if (gr == null || !gr.IsValid()) return;
+	foreach (s, _ in activeSlots)
+	{
+		if (s <= 0) continue;
+		try { NetProps.SetPropStringArray(gr, "terror_gamerules_data.m_szScriptedHUDStringSet", "", s); } catch (e1) {}
+	}
+};
+
+::AAA_DmgHud.StripNobgOnKillSlots <- function(fieldsTbl)
+{
+	local self = ::AAA_DmgHud;
+	if (fieldsTbl == null || typeof(fieldsTbl) != "table") return;
+	// Valve CHudScriptedMode::OffsetElemPos skips moving/resizing ElemXXIm whenever HUD_FLAG_NOBG
+	// (0x40) is set, causing permanent ElemXXData vs ElemXXIm coordinate/width desync.
+	// On our 13 slots (1..10, 12..14), ElemXXIm is GPU-blanked to a transparent frame when Kill HUD
+	// is OFF (cl_ideal_spec_mode >= 5.0), so clearing 0x40 keeps ElemXXData & ElemXXIm in 100%
+	// permanent lockstep while preserving untouched vanilla Slot 0 (Elem00) NOBG behavior.
+	local flagNobg = self.ResolveHudConst("HUD_FLAG_NOBG", 0x40);
+	local killSlotSet = {};
+	foreach (ks in self.GetHudSlotIds()) killSlotSet[ks] <- true;
+	foreach (_, f in fieldsTbl)
+	{
+		if (f == null || typeof(f) != "table" || !("slot" in f)) continue;
+		if (!(f.slot in killSlotSet)) continue;
+		if (("flags" in f) && (f.flags & flagNobg) != 0)
+		{
+			f.flags = f.flags & (~flagNobg);
+		}
+	}
+};
+
+::AAA_DmgHud.ReapplyExternalHudPlacements <- function()
+{
+	local self = ::AAA_DmgHud;
+	foreach (s, coords in self._extHudPlace)
+	{
+		if (s in self._ownActiveSlots) continue;
+		if (!(s in self._extHudFields)) continue;
+		if (coords == null || coords.len() < 4) continue;
+		self.CallNativeHudPlace(s, coords[0], coords[1], coords[2], coords[3]);
+	}
+};
+
+::AAA_DmgHud.ReapplyOwnHudPlacement <- function()
+{
+	local self = ::AAA_DmgHud;
+	if (self._hudSuppressed) return;
+	local rt = getroottable();
+	if (!("HUDPlace" in rt)) return;
+	local slotHm = self.ResolveHudConst("HUD_SCORE_1", 11);
+	if (self.CFG.hud_enabled && !self._autoYieldHud && self._lastPlaceCi != "")
+	{
+		try { self.ApplyHudPositions(self._lastPlaceCi, self._lastPlaceSi, self._lastPlaceHi); } catch (e1) {}
+	}
+	if (self._lastPlaceHm)
+	{
+		self.CallNativeHudPlace(slotHm, 277.001 / 640.0, 197.001 / 480.0, 86.001 / 640.0, 86.001 / 480.0);
+	}
+};
+
+::AAA_DmgHud.BuildMergedHudFields <- function(ownFields, ownActiveSlots)
+{
+	local self = ::AAA_DmgHud;
+	local merged = {};
+	local claimedSlots = {};
+	foreach (k, f in ownFields)
+	{
+		local s = ("slot" in f) ? f.slot : -1;
+		if ((s in ownActiveSlots) || !(s in self._extHudFields))
+		{
+			merged[k] <- f;
+			if (s >= 0) claimedSlots[s] <- true;
+		}
+	}
+	foreach (s, rec in self._extHudFields)
+	{
+		if (s in ownActiveSlots) continue;
+		if (s in claimedSlots) continue;
+		local ek = rec.key;
+		if (ek in merged) ek = "ext_s" + s;
+		merged[ek] <- rec.field;
+		claimedSlots[s] <- true;
+	}
+	self.StripNobgOnKillSlots(merged);
+	return merged;
+};
+
+::AAA_DmgHud.CallNativeHudSetLayout <- function(fieldsTbl)
+{
+	local self = ::AAA_DmgHud;
+	self.EnsureHudProxyHook();
+	local rt = getroottable();
+	local fn = self._origHudSetLayout;
+	if (fn == null && ("HUDSetLayout" in rt) && rt.HUDSetLayout != self.WrappedHudSetLayout)
+	{
+		fn = rt.HUDSetLayout;
+	}
+	if (fn == null) return false;
+	self._inInternalHudApply = true;
+	local ok = false;
+	try
+	{
+		fn.call(rt, { Fields = fieldsTbl });
+		ok = true;
+	}
+	catch (e)
+	{
+		self._hudErr = "" + e;
+	}
+	self._inInternalHudApply = false;
+	return ok;
+};
+
+::AAA_DmgHud.WrappedHudSetLayout <- function(tbl)
+{
+	local self = ::AAA_DmgHud;
+	local rt = getroottable();
+	local orig = self._origHudSetLayout;
+	if (orig == null) return;
+	if (self._inInternalHudApply) return orig.call(rt, tbl);
+	if (tbl == null || typeof(tbl) != "table" || !("Fields" in tbl) || typeof(tbl.Fields) != "table")
+	{
+		return orig.call(rt, tbl);
+	}
+	local extFields = tbl.Fields;
+	self.StripNobgOnKillSlots(extFields);
+	local newExt = {};
+	local killSlotSet = {};
+	foreach (ks in self.GetHudSlotIds()) killSlotSet[ks] <- true;
+	local slotHm = self.ResolveHudConst("HUD_SCORE_1", 11);
+	local flagNotVis = self.ResolveHudConst("HUD_FLAG_NOTVISIBLE", 0x4000);
+	local killConflictCount = 0;
+	local firstKillSlot = -1;
+	local firstKillName = "";
+	local hmConflict = false;
+	local hmConflictName = "";
+	foreach (k, f in extFields)
+	{
+		if (f == null || typeof(f) != "table" || !("slot" in f)) continue;
+		local s = f.slot;
+		local fFlags = ("flags" in f) ? f.flags : 0;
+		local isHidden = ((fFlags & flagNotVis) != 0);
+		local hasContent = ("datafunc" in f) || ("special" in f) || (("dataval" in f) && f.dataval != null && ("" + f.dataval) != "");
+		if (!isHidden)
+		{
+			// Always preserve live external field refs so yielding restores them cleanly mid-game
+			newExt[s] <- { key = ("" + k), field = f };
+			if (s in killSlotSet)
+			{
+				killConflictCount += 1;
+				if (firstKillSlot < 0)
+				{
+					firstKillSlot = s;
+					firstKillName = ("name" in f && f.name != null) ? ("" + f.name) : ("" + k);
+				}
+			}
+			else if (s == slotHm && hasContent)
+			{
+				hmConflict = true;
+				hmConflictName = ("name" in f && f.name != null) ? ("" + f.name) : ("" + k);
+			}
+		}
+	}
+	local prevKillConflict = self._extHasKillConflict;
+	self._extHudFields = newExt;
+	self._extHasKillConflict = (killConflictCount > 0);
+	self._lastExtHudTime = Time();
+
+	// Smart Auto-Yield: if any external VScript HUD actively uses Kill HUD slots (1..10, 12..14),
+	// automatically yield our Bottom Kill HUD (without modifying saved prefs!) so BOTH their HUD
+	// and our 3D Damage + Hitmarker X (slot 11) + SFX work out-of-the-box with zero troubleshooting.
+	// If the external HUD later clears/disables itself (killConflictCount == 0), auto-restore ours!
+	local yieldChanged = false;
+	if (killConflictCount > 0)
+	{
+		if (self.CFG.hud_enabled && !self._userForcedHud)
+		{
+			if (!self._autoYieldHud)
+			{
+				self._autoYieldHud = true;
+				yieldChanged = true;
+			}
+			self.SyncHudHidden(true);
+			self.ReportHudAutoYield(firstKillSlot, firstKillName);
+		}
+		else if (self.CFG.hud_enabled && self._userForcedHud && !self._autoYieldNotified && !self.CFG.hud_force)
+		{
+			self.ReportHudConflict(firstKillSlot, firstKillName);
+		}
+	}
+	else if (self._autoYieldHud)
+	{
+		self._autoYieldHud = false;
+		yieldChanged = true;
+	}
+	else if (prevKillConflict && self._userForcedHud)
+	{
+		yieldChanged = true;
+	}
+
+	if (hmConflict && (slotHm in self._ownActiveSlots))
+	{
+		self.ReportHudConflict(slotHm, hmConflictName);
+	}
+
+	if (self._ownHudFields.len() == 0)
+	{
+		self._inInternalHudApply = true;
+		local res = null;
+		try { res = orig.call(rt, tbl); } catch (e0) {}
+		self._inInternalHudApply = false;
+		return res;
+	}
+	if (yieldChanged)
+	{
+		self.UpdateScriptedHud(true);
+		return;
+	}
+	local merged = self.BuildMergedHudFields(self._ownHudFields, self._ownActiveSlots);
+	if (self.CallNativeHudSetLayout(merged))
+	{
+		self.ClearOwnSlotTextNetProps(Entities.FindByClassname(null, "terror_gamerules"), self._ownActiveSlots);
+		self.ReapplyExternalHudPlacements();
+		self.ReapplyOwnHudPlacement();
+	}
+};
+
+::AAA_DmgHud.EnsureHudProxyHook <- function()
+{
+	local self = ::AAA_DmgHud;
+	local rt = getroottable();
+	if (!("HUDSetLayout" in rt)) return false;
+	if (rt.HUDSetLayout != self.WrappedHudSetLayout)
+	{
+		if (self._origHudSetLayout == null) self._origHudSetLayout = rt.HUDSetLayout;
+		rt.HUDSetLayout <- self.WrappedHudSetLayout;
+	}
+	if ("HUDPlace" in rt && rt.HUDPlace != self.WrappedHudPlace)
+	{
+		if (self._origHudPlace == null) self._origHudPlace = rt.HUDPlace;
+		rt.HUDPlace <- self.WrappedHudPlace;
+	}
+	if ("DirectorScript" in rt && typeof(rt.DirectorScript) == "table")
+	{
+		if (("HUDSetLayout" in rt.DirectorScript) && rt.DirectorScript.HUDSetLayout != self.WrappedHudSetLayout)
+		{
+			rt.DirectorScript.HUDSetLayout <- self.WrappedHudSetLayout;
+		}
+		if (("HUDPlace" in rt.DirectorScript) && rt.DirectorScript.HUDPlace != self.WrappedHudPlace)
+		{
+			rt.DirectorScript.HUDPlace <- self.WrappedHudPlace;
+		}
+	}
+	return true;
+};
+
+::AAA_DmgHud.CheckExternalHudOverwrite <- function()
+{
+	local self = ::AAA_DmgHud;
+	if (self._hudConflictNotified || self._hudSuppressed || !self._hudPrimed) return;
+	if (self._hudLastKey == "" || self._hudLastKey == "intro" || self._hudLastKey == "off") return;
+	if ((Time() - self._roundStartTime) < 3.5) return;
+	local gr = Entities.FindByClassname(null, "terror_gamerules");
+	if (gr == null || !gr.IsValid()) return;
+	local flagNotVis = self.ResolveHudConst("HUD_FLAG_NOTVISIBLE", 0x4000);
+	local flagTeamSurv = self.ResolveHudConst("HUD_FLAG_TEAM_SURVIVORS", 0x400);
+	local rt = getroottable();
+	local hmVis = ("AAA_Hitmarker" in rt) && ("CFG" in rt.AAA_Hitmarker) && rt.AAA_Hitmarker.CFG.enabled && rt.AAA_Hitmarker.CFG.enable_visual;
+	local slotHm = self.ResolveHudConst("HUD_SCORE_1", 11);
+	if (hmVis)
+	{
+		local fHm = self.ReadHudPropInt(gr, "m_iScriptedHUDFlags", slotHm);
+		if (fHm >= 0 && ((fHm & flagTeamSurv) == 0 || (fHm & flagNotVis) != 0))
+		{
+			self.ReportHudConflict(slotHm, "HudScriptedMode");
+			return;
+		}
+	}
+	if (self.CFG.hud_enabled && !self._autoYieldHud)
+	{
+		local slot1 = self.ResolveHudConst("HUD_LEFT_BOT", 1);
+		local f1 = self.ReadHudPropInt(gr, "m_iScriptedHUDFlags", slot1);
+		if (f1 >= 0 && ((f1 & flagTeamSurv) == 0 || (f1 & flagNotVis) != 0))
+		{
+			self.ReportHudConflict(slot1, "HudScriptedMode");
+		}
+	}
+};
+
 ::AAA_DmgHud.UpdateScriptedHud <- function(forceApply = false)
 {
 	local self = ::AAA_DmgHud;
@@ -1492,37 +2003,39 @@ else
 		self._hudErr = "missing_HUDSetLayout_or_HUDPlace";
 		return;
 	}
+	self.EnsureHudProxyHook();
 
 	// Server registers HUD_* constants in ::DirectorScript rather than root table ::
 	local slots = self.GetHudSlotIds();
-	local slotHm = self.ResolveHudConst("HUD_LEFT_TOP", 0);
+	local slot0 = self.ResolveHudConst("HUD_LEFT_TOP", 0);
+	local slotHm = self.ResolveHudConst("HUD_SCORE_1", 11);
 	local flagNotVis = self.ResolveHudConst("HUD_FLAG_NOTVISIBLE", 0x4000);
 	local flagTeamSurv = self.ResolveHudConst("HUD_FLAG_TEAM_SURVIVORS", 0x400);
+	local flagNobg = self.ResolveHudConst("HUD_FLAG_NOBG", 0x40);
 
 	local gr = Entities.FindByClassname(null, "terror_gamerules");
 	local introHide = self.IsIntroCameraActive(gr);
 	local wasSuppressed = self._hudSuppressed;
+	local effectiveHudOn = self.CFG.hud_enabled && !self._autoYieldHud;
 	if (introHide)
 	{
 		self._hudSuppressed = true;
-		if (self.CFG.hud_enabled && !self._hudPrimed)
-		{
-			local stPre = self.GetHudPrimaryState();
-			local preCi = (stPre != null) ? stPre.ciKills : 0;
-			local preSi = (stPre != null) ? stPre.siKills : 0;
-			local preHi = (stPre != null && ("hiKills" in stPre)) ? stPre.hiKills : 0;
-			self.SyncHudConVars(preCi, preSi, preHi, true);
-		}
 		if (forceApply || self._hudLastKey != "intro")
 		{
+			self.SyncHudHidden();
 			local hideIntro = {};
-			hideIntro["e00"] <- { slot = slotHm, dataval = "", flags = flagNotVis, name = "aaa_hm_e00" };
+			hideIntro["e11"] <- { slot = slotHm, dataval = "", flags = flagNotVis, name = "aaa_hm_e11" };
 			for (local k = 0; k < 13; k += 1)
 			{
-				hideIntro[format("e%02d", k + 2)] <- { slot = slots[k], dataval = "", flags = flagNotVis, name = format("aaa_dmg_e%02d", k + 2) };
+				hideIntro[format("k%02d", k + 1)] <- { slot = slots[k], dataval = "", flags = flagNotVis, name = format("aaa_dmg_k%02d", k + 1) };
 			}
-			try { HUDSetLayout({ Fields = hideIntro }); } catch (eIntro) { self._hudErr = "" + eIntro; }
-			if (self._forcedChallenge && gr != null && gr.IsValid())
+			self._ownHudFields = hideIntro;
+			self._ownActiveSlots = {};
+			self._lastPlaceHm = false;
+			local mergedIntro = self.BuildMergedHudFields(hideIntro, self._ownActiveSlots);
+			self.CallNativeHudSetLayout(mergedIntro);
+			self.ReapplyExternalHudPlacements();
+			if (self._forcedChallenge && self._extHudFields.len() == 0 && gr != null && gr.IsValid())
 			{
 				self.WriteChallengeFlag(gr, 0);
 				self._forcedChallenge = false;
@@ -1535,34 +2048,42 @@ else
 	self._hudSuppressed = false;
 	if (wasSuppressed) forceApply = true;
 	local hmVis = ("AAA_Hitmarker" in rt) && ("CFG" in rt.AAA_Hitmarker) && rt.AAA_Hitmarker.CFG.enabled && rt.AAA_Hitmarker.CFG.enable_visual;
-	if (!self.CFG.hud_enabled)
+	if (!effectiveHudOn)
 	{
-		local offKey = hmVis ? "off_hm" : "off";
+		local offKey = (self._autoYieldHud ? "yield_" : "off_") + (hmVis ? "hm" : "0");
 		if (forceApply || self._hudLastKey != offKey)
 		{
+			self.SyncHudHidden(forceApply);
 			local hideFields = {};
-			hideFields["e00"] <- { slot = slotHm, dataval = "", flags = hmVis ? flagTeamSurv : flagNotVis, name = "aaa_hm_e00" };
+			local activeOff = {};
+			hideFields["e11"] <- { slot = slotHm, dataval = hmVis ? " " : "", flags = hmVis ? flagTeamSurv : flagNotVis, name = "aaa_hm_e11" };
+			if (hmVis) activeOff[slotHm] <- true;
 			for (local k = 0; k < 13; k += 1)
 			{
-				hideFields[format("e%02d", k + 2)] <- { slot = slots[k], dataval = "", flags = flagNotVis, name = format("aaa_dmg_e%02d", k + 2) };
+				hideFields[format("k%02d", k + 1)] <- { slot = slots[k], dataval = "", flags = flagNotVis, name = format("aaa_dmg_k%02d", k + 1) };
 			}
-			try
+			self._ownHudFields = hideFields;
+			self._ownActiveSlots = activeOff;
+			self._lastPlaceCi = "";
+			self._lastPlaceHm = hmVis;
+			local mergedOff = self.BuildMergedHudFields(hideFields, activeOff);
+			if (self.CallNativeHudSetLayout(mergedOff))
 			{
-				HUDSetLayout({ Fields = hideFields });
+				self.ClearOwnSlotTextNetProps(gr, activeOff);
+				self.ReapplyExternalHudPlacements();
 				if (hmVis)
 				{
-					HUDPlace(slotHm, 277.001 / 640.0, 197.001 / 480.0, 86.001 / 640.0, 86.001 / 480.0);
+					self.CallNativeHudPlace(slotHm, 277.001 / 640.0, 197.001 / 480.0, 86.001 / 640.0, 86.001 / 480.0);
 				}
 			}
-			catch (e) { self._hudErr = "" + e; }
-			if (hmVis)
+			if (hmVis || self._extHudFields.len() > 0)
 			{
 				if (gr != null && gr.IsValid() && self.ReadChallengeFlag(gr) == 0)
 				{
 					if (self.WriteChallengeFlag(gr, 1)) self._forcedChallenge = true;
 				}
 			}
-			else if (self._forcedChallenge && gr != null && gr.IsValid())
+			else if (self._forcedChallenge && self._extHudFields.len() == 0 && gr != null && gr.IsValid())
 			{
 				self.WriteChallengeFlag(gr, 0);
 				self._forcedChallenge = false;
@@ -1580,7 +2101,7 @@ else
 	local ciVal = rawCi < 0 ? 0 : (rawCi > 9999 ? 9999 : rawCi);
 	local siVal = rawSi < 0 ? 0 : (rawSi > 999 ? 999 : rawSi);
 	local hiVal = rawHi < 0 ? 0 : (rawHi > 999 ? 999 : rawHi);
-	local synced = self.SyncHudConVars(ciVal, siVal, hiVal, (forceApply && !self._hudPrimed) || wasSuppressed);
+	local synced = self.SyncHudConVars(ciVal, siVal, hiVal, (forceApply && !self._hudPrimed) || self._hudBlanked || wasSuppressed);
 	if (!synced) return;
 	if ((self._hudLastKey == "" || self._hudLastKey == "intro") && (Time() - self._hudPrimeTime) < 0.08)
 	{
@@ -1603,12 +2124,22 @@ else
 	local ciLen = ciStr.len();
 	local siLen = siStr.len();
 	local hiLen = hiStr.len();
-	local lenKey = format("%s|%s|%d|%d|%d|%d|%d|1|%d", self.CFG.hud_pos, self.CFG.hud_scale, self.CFG.hud_off_x, self.CFG.hud_off_y, ciLen, siLen, hiLen, hmVis ? 1 : 0);
+	local suppressExtAll = self._userForcedHud && self._extHasKillConflict;
+	local lenKey = format("%s|%s|%d|%d|%d|%d|%d|1|%d|%d", self.CFG.hud_pos, self.CFG.hud_scale, self.CFG.hud_off_x, self.CFG.hud_off_y, ciLen, siLen, hiLen, hmVis ? 1 : 0, suppressExtAll ? 1 : 0);
 	self._hudLastText = format("%d|%d|%d", ciVal, siVal, hiVal);
 	if (!forceApply && lenKey == self._hudLastKey) return;
 
 	local fields = {};
-	fields["e00"] <- { slot = slotHm, dataval = "", flags = hmVis ? flagTeamSurv : flagNotVis, name = "aaa_hm_e00" };
+	local activeSlots = {};
+	fields["e11"] <- { slot = slotHm, dataval = hmVis ? " " : "", flags = hmVis ? flagTeamSurv : flagNotVis, name = "aaa_hm_e11" };
+	if (hmVis) activeSlots[slotHm] <- true;
+	if (suppressExtAll)
+	{
+		// Clean mutual swap: hide Slot 0 title/header only when swapping over a conflicting multi-slot HUD
+		// (non-conflicting Slot 0 speedometers/timers have _extHasKillConflict == false and stay untouched).
+		fields["e00"] <- { slot = slot0, dataval = "", flags = flagNotVis, name = "aaa_dmg_e00_hide" };
+		activeSlots[slot0] <- true;
+	}
 	local ciStartArr = 5 - ciLen;
 	local siStartArr = 9 - siLen;
 	local hiStartArr = 13 - hiLen;
@@ -1617,27 +2148,28 @@ else
 		local isVis = (k == 0) || (k >= ciStartArr && k <= 4)
 			|| (k == 5) || (k >= siStartArr && k <= 8)
 			|| (k == 9) || (k >= hiStartArr && k <= 12);
-		fields[format("e%02d", k + 2)] <- {
+		activeSlots[slots[k]] <- true;
+		fields[format("k%02d", k + 1)] <- {
 			slot = slots[k],
-			dataval = "",
+			dataval = isVis ? " " : "",
 			flags = isVis ? flagTeamSurv : flagNotVis,
-			name = format("aaa_dmg_e%02d", k + 2),
+			name = format("aaa_dmg_k%02d", k + 1),
 		};
 	}
-	try
+	self._ownHudFields = fields;
+	self._ownActiveSlots = activeSlots;
+	self._lastPlaceCi = ciStr;
+	self._lastPlaceSi = siStr;
+	self._lastPlaceHi = hiStr;
+	self._lastPlaceHm = hmVis;
+	local merged = self.BuildMergedHudFields(fields, activeSlots);
+	if (self.CallNativeHudSetLayout(merged))
 	{
-		HUDSetLayout({ Fields = fields });
-		self.ApplyHudPositions(ciStr, siStr, hiStr);
-		if (hmVis)
-		{
-			HUDPlace(slotHm, 277.001 / 640.0, 197.001 / 480.0, 86.001 / 640.0, 86.001 / 480.0);
-		}
+		self.ClearOwnSlotTextNetProps(gr, activeSlots);
+		self.ReapplyExternalHudPlacements();
+		self.ReapplyOwnHudPlacement();
 		self._hudLastKey = lenKey;
 		self._hudErr = "";
-	}
-	catch (e4)
-	{
-		self._hudErr = "" + e4;
 	}
 };
 
@@ -1684,11 +2216,14 @@ else
 	return {
 		v = 4,
 		enabled = self.CFG.enabled,
+		popup_mode = self.NormalizePopupMode(self.CFG.popup_mode),
 		outline = self.CFG.outline,
 		size_bias = self.CFG.size_bias,
-		show_common_dmg = true,
+		show_common_dmg = self.CFG.show_common_dmg,
+		show_si_dmg = self.CFG.show_si_dmg,
 		show_target_hp = self.CFG.show_target_hp,
 		hud_enabled = self.CFG.hud_enabled,
+		hud_force = self.CFG.hud_force,
 		hud_mode = self.CFG.hud_mode,
 		hud_pos = self.CFG.hud_pos,
 		hud_scale = self.CFG.hud_scale,
@@ -1711,11 +2246,16 @@ else
 	if (typeof(prefs) != "table") return;
 	local pv = ("v" in prefs) ? prefs.v.tointeger() : 3;
 	if ("enabled" in prefs) self.CFG.enabled = prefs.enabled ? true : false;
+	if (("popup_mode" in prefs) && (prefs.popup_mode == "all" || prefs.popup_mode == "kill" || prefs.popup_mode == "skull")) self.CFG.popup_mode = prefs.popup_mode;
 	if (("outline" in prefs) && (prefs.outline in self.MODELS)) self.CFG.outline = prefs.outline;
 	if ("size_bias" in prefs) self.CFG.size_bias = prefs.size_bias;
-	self.CFG.show_common_dmg = true;
+	if ("show_common_dmg" in prefs) self.CFG.show_common_dmg = prefs.show_common_dmg ? true : false;
+	if ("show_si_dmg" in prefs) self.CFG.show_si_dmg = prefs.show_si_dmg ? true : false;
 	if ("show_target_hp" in prefs) self.CFG.show_target_hp = prefs.show_target_hp ? true : false;
 	if ("hud_enabled" in prefs) self.CFG.hud_enabled = prefs.hud_enabled ? true : false;
+	if ("hud_force" in prefs) self.CFG.hud_force = prefs.hud_force ? true : false;
+	self._userForcedHud = (self.CFG.hud_enabled && self.CFG.hud_force) ? true : false;
+	if (self._userForcedHud) self._autoYieldHud = false;
 	if (("hud_mode" in prefs) && prefs.hud_mode == "kills") self.CFG.hud_mode = "kills";
 	if (("hud_pos" in prefs) && (prefs.hud_pos == "bot" || prefs.hud_pos == "low" || prefs.hud_pos == "top" || prefs.hud_pos == "tr" || prefs.hud_pos == "tl")) self.CFG.hud_pos = prefs.hud_pos;
 	if (("hud_scale" in prefs) && (prefs.hud_scale == "720p" || prefs.hud_scale == "1080p" || prefs.hud_scale == "2k" || prefs.hud_scale == "4k" || prefs.hud_scale == "l" || prefs.hud_scale == "m" || prefs.hud_scale == "s" || prefs.hud_scale == "xs")) self.CFG.hud_scale = prefs.hud_scale;
@@ -1757,10 +2297,14 @@ else
 	local hv = self.NormalizeAudioVol(self.CFG.hm_vol, 50);
 	local uv = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
 	local data = format(
-		"v=4;enabled=%d;show_common_dmg=1;show_target_hp=%d;hud_enabled=%d;hud_pos=%s;hud_scale=%s;hud_off_x=%d;hud_off_y=%d;hud_step=%d;outline=%s;size_bias=%d;ignore_fire_dot=%d;menu_lang=%s;hm_enabled=%d;hm_sound=%d;hm_vol=%d;ui_sfx=%d;ui_vol=%d;",
+		"v=4;enabled=%d;popup_mode=%s;show_common_dmg=%d;show_si_dmg=%d;show_target_hp=%d;hud_enabled=%d;hud_force=%d;hud_pos=%s;hud_scale=%s;hud_off_x=%d;hud_off_y=%d;hud_step=%d;outline=%s;size_bias=%d;ignore_fire_dot=%d;menu_lang=%s;hm_enabled=%d;hm_sound=%d;hm_vol=%d;ui_sfx=%d;ui_vol=%d;",
 		self.CFG.enabled ? 1 : 0,
+		self.NormalizePopupMode(self.CFG.popup_mode),
+		self.CFG.show_common_dmg ? 1 : 0,
+		self.CFG.show_si_dmg ? 1 : 0,
 		self.CFG.show_target_hp ? 1 : 0,
 		self.CFG.hud_enabled ? 1 : 0,
+		self.CFG.hud_force ? 1 : 0,
 		self.CFG.hud_pos,
 		self.NormalizeHudScale(self.CFG.hud_scale),
 		self.CFG.hud_off_x,
@@ -1795,7 +2339,7 @@ else
 		if (eq == null || eq <= 0) continue;
 		local k = strip(clean.slice(0, eq));
 		local v = strip(clean.slice(eq + 1));
-		if (k == "enabled" || k == "show_common_dmg" || k == "show_target_hp" || k == "hud_enabled" || k == "ignore_fire_dot" || k == "hm_enabled" || k == "hm_sound" || k == "ui_sfx")
+		if (k == "enabled" || k == "show_common_dmg" || k == "show_si_dmg" || k == "show_target_hp" || k == "hud_enabled" || k == "hud_force" || k == "ignore_fire_dot" || k == "hm_enabled" || k == "hm_sound" || k == "ui_sfx")
 		{
 			prefs[k] <- (v == "1" || v == "true");
 		}
@@ -1813,7 +2357,7 @@ else
 			try { iv = v.tointeger(); } catch (e3) { iv = 0; }
 			prefs[k] <- iv;
 		}
-		else if (k == "hud_pos" || k == "hud_scale" || k == "outline" || k == "menu_lang")
+		else if (k == "hud_pos" || k == "hud_scale" || k == "outline" || k == "popup_mode" || k == "menu_lang")
 		{
 			prefs[k] <- v;
 		}
@@ -1909,8 +2453,14 @@ else
 ::AAA_DmgHud.EmitPopupBundle <- function(entIdx, player, st, dmg, isHs, isSpecialHit, killsCi, killsSi, killsHi, targetEnt, targetKey, targetDead, targetPos, showHp, hpPctOverride)
 {
 	local self = ::AAA_DmgHud;
-	if (!self.CFG.enabled) return;
+	local anyKill = (killsCi > 0 || killsSi > 0 || killsHi > 0);
+	if (!self.CFG.enabled)
+	{
+		if (anyKill) self.UpdateScriptedHud(false);
+		return;
+	}
 
+	local pMode = self.NormalizePopupMode(self.CFG.popup_mode);
 	local isSpecialKill = (killsSi > 0 || killsHi > 0);
 	local now = Time();
 	local basis = self.GetCameraBasis(player);
@@ -1945,10 +2495,12 @@ else
 	local unit = 16.06 * scaleIdx;
 	local statsDirty = false;
 
-	// 1) Floating Damage (-dmg): silky ease-out vertical stack (newest front-bottom, older glide up smoothly)
-	if (dmg > 0)
+	// 1) Floating Damage (-dmg): shown in "all" mode, independently filterable for Common vs SI/Boss
+	local isSpecialTarget = (isSpecialHit || isSpecialKill || killsSi > 0 || killsHi > 0);
+	if (dmg > 0 && pMode == "all")
 	{
-		if (self.CFG.show_common_dmg || isSpecialHit || isSpecialKill)
+		local allowDmg = isSpecialTarget ? self.CFG.show_si_dmg : self.CFG.show_common_dmg;
+		if (allowDmg)
 		{
 			local dmgCol = isHs ? self.CFG.col_red : self.CFG.col_white;
 			local dmgPos = anchor + basis.right * (0.46 * unit) + basis.up * (0.48 * unit);
@@ -1959,37 +2511,52 @@ else
 		}
 	}
 
-	// 2) Independent Per-Tier Rolling Kill Combos (zero cross-tier color or count pollution):
+	// 2) Independent Per-Tier Kill Popups (zero cross-tier color or count pollution):
 	//    Common Infected -> Green, Special Infected -> Yellow, Tank/Witch Boss -> Pink
+	//    pMode: "all"/"kill" -> rolling "k+N", "skull" -> pure skull glyph "k" (zero digits)
 	local killBatches = [];
 	if (killsCi > 0)
 	{
 		st.comboCi = ((now - st.lastCiKillTime) <= self.CFG.combo_window) ? (st.comboCi + killsCi) : killsCi;
 		st.lastCiKillTime = now;
-		killBatches.append({ text = "k+" + st.comboCi, col = self.CFG.col_green, punch = false });
+		if (self.CFG.show_common_dmg)
+		{
+			killBatches.append({ text = (pMode == "skull") ? "k" : ("k+" + st.comboCi), col = self.CFG.col_green, punch = false });
+		}
+		statsDirty = true;
 	}
 	if (killsSi > 0)
 	{
 		st.comboSi = ((now - st.lastSiKillTime) <= self.CFG.combo_window) ? (st.comboSi + killsSi) : killsSi;
 		st.lastSiKillTime = now;
-		killBatches.append({ text = "k+" + st.comboSi, col = self.CFG.col_yellow, punch = true });
+		if (self.CFG.show_si_dmg)
+		{
+			killBatches.append({ text = (pMode == "skull") ? "k" : ("k+" + st.comboSi), col = self.CFG.col_yellow, punch = true });
+		}
+		statsDirty = true;
 	}
 	if (killsHi > 0)
 	{
 		st.comboHi = ((now - st.lastHiKillTime) <= self.CFG.combo_window) ? (st.comboHi + killsHi) : killsHi;
 		st.lastHiKillTime = now;
-		killBatches.append({ text = "k+" + st.comboHi, col = self.CFG.col_pink, punch = true });
+		if (self.CFG.show_si_dmg)
+		{
+			killBatches.append({ text = (pMode == "skull") ? "k" : ("k+" + st.comboHi), col = self.CFG.col_pink, punch = true });
+		}
+		statsDirty = true;
 	}
 	if (killBatches.len() > 0)
 	{
-		self.RetirePopupTag(entIdx, "combo");
+		if (pMode != "skull") self.RetirePopupTag(entIdx, "combo");
+		local kAlign = (pMode == "all") ? -1 : 0;
 		for (local kIdx = 0; kIdx < killBatches.len(); kIdx += 1)
 		{
 			local kb = killBatches[kIdx];
-			local killPos = anchor - basis.right * (0.42 * unit) + basis.up * ((0.82 + kIdx * 0.92) * unit);
-			self.SpawnFloatingNumber(entIdx, "combo", kb.text, killPos, basis.right, basis.up, scaleIdx, kb.col, self.CFG.dur_kill, 2.35 * unit, -1, kb.punch);
+			local killPos = (pMode == "all")
+				? (anchor - basis.right * (0.42 * unit) + basis.up * ((0.82 + kIdx * 0.92) * unit))
+				: (anchor + basis.up * ((0.72 + kIdx * 0.92) * unit));
+			self.SpawnFloatingNumber(entIdx, "combo", kb.text, killPos, basis.right, basis.up, scaleIdx, kb.col, self.CFG.dur_kill, 2.35 * unit, kAlign, kb.punch);
 		}
-		statsDirty = true;
 	}
 
 	// 3) Circular Remaining HP Ring for SI / Tank / Witch below right lane (updated in-place when active)
@@ -2221,6 +2788,12 @@ else
 	self._maxHpCache = {};
 	self._killedBosses = {};
 	self._killedBossHs = {};
+	self._bossLastAttacker = {};
+	self._propOwners = {};
+	self._killedMeta = {};
+	self._creditedKills = {};
+	self._recentBlastSources = [];
+	self._recentFireSources = [];
 	self._lastAnonBossTime = -99.0;
 	self._hudLastText = "";
 	self._hudLastKey = "";
@@ -2243,14 +2816,42 @@ else
 	self._roundStartTime = Time();
 	self._uiSfxPrecached = false;
 	self._uiSfxPrecachedVols = {};
+	self._ownHudFields = {};
+	self._ownActiveSlots = {};
+	self._hudBlanked = false;
+	// Preserve external HUD fields/placements if another mod's round_start fired earlier in this same tick!
+	local keepRecentExt = ((Time() - self._lastExtHudTime) >= 0.0 && (Time() - self._lastExtHudTime) < 1.0);
+	if (!keepRecentExt)
+	{
+		self._extHudFields = {};
+		self._extHudPlace = {};
+		self._extHasKillConflict = false;
+		self._autoYieldHud = false;
+		self._autoYieldNotified = false;
+	}
+	self._userForcedHud = (self.CFG.hud_enabled && self.CFG.hud_force) ? true : false;
+	if (self._userForcedHud) self._autoYieldHud = false;
+	self._hudConflictNotified = false;
+	self._hudConflictSlot = -1;
+	self._hudConflictName = "";
+	self._lastPlaceCi = "";
+	self._lastPlaceSi = "";
+	self._lastPlaceHi = "";
+	self._lastPlaceHm = false;
+	self.EnsureHudProxyHook();
 	self.PrecacheUiSfx();
 	self.EnsureHitmarkerLoaded();
 	self.ApplyHitmarkerPrefs();
 	self.HydrateConnectedPlayers();
-	self.UpdateScriptedHud(true);
+	// Blank GPU skull/digit frames immediately at round_start (prevents 1-frame stretched flash
+	// across chapter transitions before external HUD auto-yield settles at 0.25s).
+	self.SyncHudHidden(true);
+	// Defer initial UpdateScriptedHud by 0.25s so every other mod's round_start HUDPlace/HUDSetLayout
+	// runs cleanly first (prevents painting Elem01..14 before external HUD auto-yield is detected on no-intro maps).
 	self.EnsureHudGuard();
 	self.ScheduleCode("::AAA_DmgHud.EnsureHitmarkerLoaded(); ::AAA_DmgHud.EnsureThinker(); ::AAA_DmgHud.EnsureWarmPool(16, 6); ::AAA_DmgHud.HydrateConnectedPlayers(); ::AAA_DmgHud.UpdateScriptedHud(true);", 0.25);
-	self.ScheduleCode("::AAA_DmgHud.UpdateScriptedHud(true);", 1.50);
+	self.ScheduleCode("::AAA_DmgHud.InstallUserCmdHook();", 0.50);
+	self.ScheduleCode("::AAA_DmgHud.InstallUserCmdHook(); ::AAA_DmgHud.UpdateScriptedHud(true);", 1.60);
 };
 
 ::AAA_DmgHud.OnGameEvent_round_start_post_nav <- function(params)
@@ -2259,13 +2860,13 @@ else
 	self.InitCampaignFromSave();
 	self.HydrateConnectedPlayers();
 	self.EnsureThinker();
-	self.UpdateScriptedHud(true);
+	if ((Time() - self._roundStartTime) >= 0.22) self.UpdateScriptedHud(true);
 };
 
 ::AAA_DmgHud.OnGameEvent_round_freeze_end <- function(params)
 {
 	local self = ::AAA_DmgHud;
-	self.UpdateScriptedHud(true);
+	if ((Time() - self._roundStartTime) >= 0.22) self.UpdateScriptedHud(true);
 };
 
 ::AAA_DmgHud.OnGameEvent_player_spawn <- function(params)
@@ -2275,13 +2876,31 @@ else
 	local p = GetPlayerFromUserID(params.userid);
 	if (!self.IsHumanSurvivor(p)) return;
 	self.InitCampaignFromSave();
-	local st = self.GetPlayerState(p);
+	self.GetPlayerState(p);
 	self.EnsureThinker();
-	self.SyncHudConVars(st.ciKills, st.siKills, st.hiKills, true);
-	self.UpdateScriptedHud(true);
+	if ((Time() - self._roundStartTime) >= 0.22)
+	{
+		if (self.CFG.hud_enabled && !self._autoYieldHud && !self._hudSuppressed)
+		{
+			local stHud = self.GetHudPrimaryState();
+			local hudCi = (stHud != null) ? stHud.ciKills : 0;
+			local hudSi = (stHud != null) ? stHud.siKills : 0;
+			local hudHi = (stHud != null && ("hiKills" in stHud)) ? stHud.hiKills : 0;
+			self.SyncHudConVars(hudCi, hudSi, hudHi, true);
+		}
+		else
+		{
+			self.SyncHudHidden();
+		}
+		self.UpdateScriptedHud(true);
+	}
 	if (self._pool.len() < 12)
 	{
-		self.ScheduleCode("::AAA_DmgHud.EnsureWarmPool(16, 6); ::AAA_DmgHud.UpdateScriptedHud(true);", 0.2);
+		self.ScheduleCode("::AAA_DmgHud.EnsureWarmPool(16, 6); ::AAA_DmgHud.UpdateScriptedHud(true);", 0.28);
+	}
+	if (self._autoYieldHud && !self._autoYieldNotified)
+	{
+		self.ScheduleCode("if (::AAA_DmgHud._autoYieldHud && !::AAA_DmgHud._autoYieldNotified) ::AAA_DmgHud.ReportHudAutoYield(::AAA_DmgHud._hudConflictSlot, ::AAA_DmgHud._hudConflictName);", 1.0);
 	}
 };
 
@@ -2305,17 +2924,486 @@ else
 	return true;
 };
 
+::AAA_DmgHud.IsAnySurvivor <- function(ent)
+{
+	return (ent != null && ent.IsValid() && ent.IsPlayer() && ent.IsSurvivor());
+};
+
+::AAA_DmgHud.ClassifyExplosiveProp <- function(ent)
+{
+	if (ent == null || !ent.IsValid()) return "";
+	local cls = "";
+	try { cls = ent.GetClassname().tolower(); } catch (e1) {}
+	local mdl = "";
+	try { mdl = NetProps.GetPropString(ent, "m_ModelName").tolower(); } catch (e2) {}
+	if (cls == "prop_fuel_barrel" || cls == "weapon_gascan" || cls == "weapon_fireworkcrate"
+		|| mdl.find("gascan") != null || mdl.find("gas_can") != null || mdl.find("firework") != null || mdl.find("fuel_barrel") != null)
+	{
+		return "fire_blast";
+	}
+	if (cls == "weapon_propanetank" || cls == "weapon_oxygentank"
+		|| mdl.find("propane") != null || mdl.find("oxygen") != null || mdl.find("explosive") != null)
+	{
+		return "blast";
+	}
+	return "";
+};
+
+::AAA_DmgHud.PushIndirectSource <- function(list, player, isBot, pos, maxAge)
+{
+	if (player == null && !isBot) return;
+	if (list.len() >= 8) list.remove(0);
+	list.append({ player = player, isBot = isBot, pos = pos, t = Time(), maxAge = maxAge });
+};
+
+::AAA_DmgHud.MatchIndirectSource <- function(list, victimPos, maxDist)
+{
+	local self = ::AAA_DmgHud;
+	local now = Time();
+	local bestRec = null;
+	local bestDist = 999999.0;
+	for (local i = list.len() - 1; i >= 0; i -= 1)
+	{
+		local rec = list[i];
+		if ((now - rec.t) > rec.maxAge)
+		{
+			list.remove(i);
+			continue;
+		}
+		if (maxDist > 0.0 && victimPos != null && rec.pos != null)
+		{
+			local d = (victimPos - rec.pos).Length();
+			if (d <= maxDist && d < bestDist)
+			{
+				bestDist = d;
+				bestRec = rec;
+			}
+		}
+		else if (bestRec == null)
+		{
+			bestRec = rec;
+		}
+	}
+	if (bestRec == null) return null;
+	if (bestRec.isBot) return "BOT";
+	if (self.IsHumanSurvivor(bestRec.player)) return bestRec.player;
+	return null;
+};
+
+::AAA_DmgHud.ResolveEntityOwner <- function(entIdx, depth = 0)
+{
+	local self = ::AAA_DmgHud;
+	if (entIdx == null || entIdx <= 0 || depth > 2) return null;
+	local now = Time();
+	if (entIdx in self._propOwners)
+	{
+		local prec = self._propOwners[entIdx];
+		if ((now - prec.t) <= 65.0)
+		{
+			if (prec.isBot) return "BOT";
+			if (self.IsHumanSurvivor(prec.player)) return prec.player;
+		}
+	}
+	local ent = EntIndexToHScript(entIdx);
+	if (ent == null || !ent.IsValid()) return null;
+	if (ent.IsPlayer())
+	{
+		if (self.IsHumanSurvivor(ent)) return ent;
+		if (ent.IsSurvivor()) return "BOT";
+		return null;
+	}
+	local props = ["m_hThrower", "m_hAttacker", "m_hBreaker", "m_hPhysicsAttacker", "m_hOwnerEntity", "m_hPlayerOwner", "m_hOwner", "m_hLastAttacker", "m_hActivator", "m_hKiller"];
+	foreach (pName in props)
+	{
+		local cand = null;
+		try { cand = NetProps.GetPropEntity(ent, pName); } catch (e1) {}
+		if (cand == null || !cand.IsValid() || cand == ent) continue;
+		if (self.IsHumanSurvivor(cand)) return cand;
+		if (self.IsAnySurvivor(cand)) return "BOT";
+		local sub = self.ResolveEntityOwner(cand.GetEntityIndex(), depth + 1);
+		if (sub != null) return sub;
+	}
+	local own = null;
+	try { own = ent.GetOwnerEntity(); } catch (e2) {}
+	if (own != null && own.IsValid() && own != ent)
+	{
+		if (self.IsHumanSurvivor(own)) return own;
+		if (self.IsAnySurvivor(own)) return "BOT";
+		local sub2 = self.ResolveEntityOwner(own.GetEntityIndex(), depth + 1);
+		if (sub2 != null) return sub2;
+	}
+	return null;
+};
+
+::AAA_DmgHud.RememberTargetAttacker <- function(entIdx, attacker, isFire = false)
+{
+	local self = ::AAA_DmgHud;
+	if (entIdx <= 0 || !self.IsAnySurvivor(attacker)) return;
+	if (self._bossLastAttacker.len() > 128) self._bossLastAttacker = {};
+	self._bossLastAttacker[entIdx] <- { attacker = attacker, isBot = !self.IsHumanSurvivor(attacker), t = Time(), fire = isFire };
+};
+
+::AAA_DmgHud.RegisterPropOwner <- function(entIdx, ent, kind, rawPlayer)
+{
+	local self = ::AAA_DmgHud;
+	if (entIdx <= 0 || kind == "") return;
+	local pos = (ent != null && ent.IsValid()) ? ent.GetOrigin() : null;
+	local owner = null;
+	local isBot = false;
+	if (self.IsHumanSurvivor(rawPlayer))
+	{
+		owner = rawPlayer;
+	}
+	else if (self.IsAnySurvivor(rawPlayer))
+	{
+		owner = rawPlayer;
+		isBot = true;
+	}
+	else
+	{
+		local res = self.ResolveEntityOwner(entIdx, 0);
+		if (res == "BOT") { isBot = true; }
+		else if (self.IsHumanSurvivor(res)) { owner = res; }
+		else
+		{
+			// Chain-reaction explosive prop triggered by nearby blast or fire
+			local chain = self.MatchIndirectSource(self._recentBlastSources, pos, 540.0);
+			if (chain == null) chain = self.MatchIndirectSource(self._recentFireSources, pos, 540.0);
+			if (chain == "BOT") { isBot = true; }
+			else if (self.IsHumanSurvivor(chain)) { owner = chain; }
+		}
+	}
+	if (owner == null && !isBot) return;
+	if (self._propOwners.len() > 64) self._propOwners = {};
+	self._propOwners[entIdx] <- { player = owner, isBot = isBot, pos = pos, t = Time(), kind = kind };
+	self.PushIndirectSource(self._recentBlastSources, owner, isBot, pos, 8.0);
+	if (kind == "fire_blast")
+	{
+		self.PushIndirectSource(self._recentFireSources, owner, isBot, pos, 65.0);
+	}
+};
+
+::AAA_DmgHud.ResolveIndirectKillAttacker <- function(rawAttacker, victimEnt, victimIdx, rawAtkEntIdx = 0, dmgType = 0, weapon = "", isBlast = false, isFire = false, isBoss = false)
+{
+	local self = ::AAA_DmgHud;
+	if (self.IsHumanSurvivor(rawAttacker)) return rawAttacker;
+	// Never steal a real killing blow landed by a Survivor Bot
+	if (self.IsAnySurvivor(rawAttacker)) return null;
+
+	if (rawAtkEntIdx > 0)
+	{
+		local r0 = self.ResolveEntityOwner(rawAtkEntIdx, 0);
+		if (r0 == "BOT") return null;
+		if (self.IsHumanSurvivor(r0)) return r0;
+	}
+
+	local now = Time();
+	if (victimIdx > 0 && (victimIdx in self._killedMeta))
+	{
+		local km = self._killedMeta[victimIdx];
+		if ((now - km.t) <= 0.25)
+		{
+			dmgType = dmgType | km.bits;
+			if ((km.bits & 0x40) != 0) isBlast = true;
+			if (self.IsFireDotDamage(km.bits, weapon)) isFire = true;
+			local r1 = self.ResolveEntityOwner(km.atk, 0);
+			if (r1 == "BOT") return null;
+			if (self.IsHumanSurvivor(r1)) return r1;
+			local r2 = self.ResolveEntityOwner(km.inf, 0);
+			if (r2 == "BOT") return null;
+			if (self.IsHumanSurvivor(r2)) return r2;
+		}
+	}
+
+	if (victimIdx > 0 && (victimIdx in self._bossLastAttacker))
+	{
+		local rec = self._bossLastAttacker[victimIdx];
+		local maxAge = (isBoss || rec.fire) ? 65.0 : 12.0;
+		if ((now - rec.t) <= maxAge)
+		{
+			if (rec.isBot) return null;
+			if (self.IsHumanSurvivor(rec.attacker)) return rec.attacker;
+		}
+	}
+
+	// Inspect attached entityflame owner/attacker NetProps
+	local flame = null;
+	if (victimEnt != null && victimEnt.IsValid())
+	{
+		try { flame = NetProps.GetPropEntity(victimEnt, "m_hEffectEntity"); } catch (e1) {}
+		if (flame != null && flame.IsValid())
+		{
+			isFire = true;
+			local rf = self.ResolveEntityOwner(flame.GetEntityIndex(), 0);
+			if (rf == "BOT") return null;
+			if (self.IsHumanSurvivor(rf)) return rf;
+		}
+		if (!isFire)
+		{
+			try { if ((NetProps.GetPropInt(victimEnt, "m_fFlags") & 0x08000000) != 0) isFire = true; } catch (e2) {}
+		}
+	}
+
+	local vPos = (victimEnt != null && victimEnt.IsValid()) ? victimEnt.GetOrigin() : null;
+	if (isBlast || ((dmgType & 0x40) != 0))
+	{
+		local rb = self.MatchIndirectSource(self._recentBlastSources, vPos, 680.0);
+		if (rb == "BOT") return null;
+		if (self.IsHumanSurvivor(rb)) return rb;
+	}
+	if (isFire || self.IsFireDotDamage(dmgType, weapon))
+	{
+		local rf2 = self.MatchIndirectSource(self._recentFireSources, vPos, isBoss ? 0.0 : 900.0);
+		if (rf2 == "BOT") return null;
+		if (self.IsHumanSurvivor(rf2)) return rf2;
+	}
+	return null;
+};
+
+::AAA_DmgHud.OnGameEvent_break_prop <- function(params)
+{
+	local self = ::AAA_DmgHud;
+	local entIdx = ("entindex" in params) ? params.entindex : -1;
+	if (entIdx <= 0) return;
+	local ent = EntIndexToHScript(entIdx);
+	local kind = self.ClassifyExplosiveProp(ent);
+	if (kind == "") return;
+	local p = ("userid" in params && params.userid != null && params.userid > 0) ? GetPlayerFromUserID(params.userid) : null;
+	self.RegisterPropOwner(entIdx, ent, kind, p);
+};
+
+::AAA_DmgHud.OnGameEvent_break_breakable <- function(params)
+{
+	::AAA_DmgHud.OnGameEvent_break_prop(params);
+};
+
+::AAA_DmgHud.OnGameEvent_weapon_fire <- function(params)
+{
+	local self = ::AAA_DmgHud;
+	if (!("weapon" in params) || !("userid" in params)) return;
+	local w = params.weapon;
+	if (w != "pipe_bomb" && w != "molotov" && w != "grenade_launcher") return;
+	local p = GetPlayerFromUserID(params.userid);
+	if (!self.IsAnySurvivor(p)) return;
+	local isBot = !self.IsHumanSurvivor(p);
+	local pos = p.GetOrigin();
+	if (w == "molotov")
+	{
+		self.PushIndirectSource(self._recentFireSources, p, isBot, pos, 65.0);
+	}
+	else if (w == "pipe_bomb")
+	{
+		self.PushIndirectSource(self._recentBlastSources, p, isBot, null, 12.0);
+	}
+	else if (w == "grenade_launcher")
+	{
+		self.PushIndirectSource(self._recentBlastSources, p, isBot, null, 6.0);
+	}
+};
+
+::AAA_DmgHud.OnGameEvent_molotov_thrown <- function(params)
+{
+	local self = ::AAA_DmgHud;
+	if (!("userid" in params)) return;
+	local p = GetPlayerFromUserID(params.userid);
+	if (!self.IsAnySurvivor(p)) return;
+	self.PushIndirectSource(self._recentFireSources, p, !self.IsHumanSurvivor(p), p.GetOrigin(), 65.0);
+};
+
+::AAA_DmgHud.OnGameEvent_hegrenade_detonate <- function(params)
+{
+	local self = ::AAA_DmgHud;
+	local detPos = ("x" in params && "y" in params && "z" in params) ? Vector(params.x, params.y, params.z) : null;
+	local p = ("userid" in params && params.userid != null && params.userid > 0) ? GetPlayerFromUserID(params.userid) : null;
+	local owner = null;
+	local isBot = false;
+	if (self.IsHumanSurvivor(p))
+	{
+		owner = p;
+	}
+	else if (self.IsAnySurvivor(p))
+	{
+		owner = p;
+		isBot = true;
+	}
+	else if (detPos != null)
+	{
+		local chain = self.MatchIndirectSource(self._recentBlastSources, detPos, 540.0);
+		if (chain == null) chain = self.MatchIndirectSource(self._recentFireSources, detPos, 540.0);
+		if (chain == "BOT") { isBot = true; }
+		else if (self.IsHumanSurvivor(chain)) { owner = chain; }
+	}
+	if (owner == null && !isBot) return;
+	self.PushIndirectSource(self._recentBlastSources, owner, isBot, detPos, 6.0);
+	if (detPos != null)
+	{
+		local isFireDet = (Entities.FindByClassnameWithin(null, "prop_fuel_barrel", detPos, 96.0) != null)
+			|| (Entities.FindByClassnameWithin(null, "molotov_projectile", detPos, 96.0) != null)
+			|| (Entities.FindByClassnameWithin(null, "inferno", detPos, 160.0) != null);
+		if (isFireDet)
+		{
+			self.PushIndirectSource(self._recentFireSources, owner, isBot, detPos, 65.0);
+		}
+	}
+};
+
+::AAA_DmgHud.OnGameEvent_witch_harasser_set <- function(params)
+{
+	local self = ::AAA_DmgHud;
+	if (!("userid" in params) || !("witchid" in params)) return;
+	local p = GetPlayerFromUserID(params.userid);
+	local wIdx = params.witchid;
+	if (wIdx > 0 && self.IsAnySurvivor(p))
+	{
+		self._hasWitchCached = true;
+		self._witchScanTime = Time();
+		self.RememberTargetAttacker(wIdx, p, false);
+	}
+};
+
+::AAA_DmgHud.MarkKillCredited <- function(eid)
+{
+	local self = ::AAA_DmgHud;
+	if (eid <= 0) return;
+	if (self._creditedKills.len() > 128) self._creditedKills = {};
+	self._creditedKills[eid] <- Time();
+};
+
+::AAA_DmgHud.IsKillCredited <- function(eid, now)
+{
+	local self = ::AAA_DmgHud;
+	return (eid > 0 && (eid in self._creditedKills) && (now - self._creditedKills[eid]) < 5.0);
+};
+
+::AAA_DmgHud.OnGameEvent_entity_killed <- function(params)
+{
+	local self = ::AAA_DmgHud;
+	local kIdx = ("entindex_killed" in params) ? params.entindex_killed : -1;
+	if (kIdx <= 0) return;
+	local atkIdx = ("entindex_attacker" in params) ? params.entindex_attacker : 0;
+	local infIdx = ("entindex_inflictor" in params) ? params.entindex_inflictor : 0;
+	local bits = ("damagebits" in params) ? params.damagebits : 0;
+	local killedEnt = EntIndexToHScript(kIdx);
+	if (killedEnt == null || !killedEnt.IsValid()) return;
+
+	// 1) Explosive/fire prop destroyed (handles direct shots & chain-reaction explosions)
+	local propKind = self.ClassifyExplosiveProp(killedEnt);
+	if (propKind != "")
+	{
+		local pOwner = (atkIdx > 0) ? EntIndexToHScript(atkIdx) : null;
+		self.RegisterPropOwner(kIdx, killedEnt, propKind, pOwner);
+		return;
+	}
+
+	local cls = "";
+	try { cls = killedEnt.GetClassname(); } catch (e1) {}
+	local isPlayerVictim = killedEnt.IsPlayer();
+	if (isPlayerVictim && killedEnt.IsSurvivor()) return;
+	if (!isPlayerVictim && cls != "infected" && cls != "witch") return;
+
+	local now = Time();
+	if (self._killedMeta.len() > 128) self._killedMeta = {};
+	self._killedMeta[kIdx] <- { atk = atkIdx, inf = infIdx, bits = bits, t = now };
+
+	// 2) Fallback credit ONLY for non-player killers (props / explosions / flames) when
+	//    entity_killed fires AFTER infected_death / player_death / witch_killed missed it
+	local atkEnt = (atkIdx > 0) ? EntIndexToHScript(atkIdx) : null;
+	if (atkEnt != null && atkEnt.IsValid() && atkEnt.IsPlayer()) return;
+	if (self.IsKillCredited(kIdx, now)) return;
+	if ((kIdx in self._killedBosses) && (now - self._killedBosses[kIdx]) < 5.0) return;
+
+	local isWitch = (cls == "witch");
+	local isTank = (isPlayerVictim && killedEnt.GetZombieType() == 8);
+	local isBoss = (isWitch || isTank);
+	local isBlast = ((bits & 0x40) != 0);
+	local isFire = self.IsFireDotDamage(bits, "");
+	local attacker = self.ResolveIndirectKillAttacker(null, killedEnt, kIdx, atkIdx, bits, "", isBlast, isFire, isBoss);
+	if (!self.IsHumanSurvivor(attacker)) return;
+
+	if (isBoss)
+	{
+		self.RecordBossKill(attacker, killedEnt, kIdx, false, isWitch, true);
+		return;
+	}
+	self.MarkKillCredited(kIdx);
+	local st = self.GetPlayerState(attacker);
+	if (kIdx in self._bossLastAttacker) delete self._bossLastAttacker[kIdx];
+	if (self.CFG.enabled)
+	{
+		local pos = self.GetEntityWorldAnchor(killedEnt);
+		if (pos != null && st.pendingTargetPos == null) st.pendingTargetPos = pos;
+		if (st.pendingTargetKey == 0) st.pendingTargetKey = kIdx;
+	}
+	if (isPlayerVictim)
+	{
+		st.kills += 1;
+		st.siKills += 1;
+		st.pendingSiKills += 1;
+		st.pendingSpecial = true;
+		st.pendingShowHp = true;
+		st.pendingTargetDead = true;
+		self.ScheduleFlush(attacker, st);
+		local rt = getroottable();
+		if ("AAA_Hitmarker" in rt && "CFG" in rt.AAA_Hitmarker && rt.AAA_Hitmarker.CFG.enabled && "QueueTrigger" in rt.AAA_Hitmarker)
+		{
+			try { rt.AAA_Hitmarker.QueueTrigger(attacker, rt.AAA_Hitmarker.TIERS.SI_KILL, false, true); } catch (eHmK) {}
+		}
+	}
+	else
+	{
+		st.kills += 1;
+		st.ciKills += 1;
+		st.pendingCiKills += 1;
+		self.ScheduleFlush(attacker, st);
+	}
+};
+
 ::AAA_DmgHud.OnGameEvent_infected_hurt <- function(params)
 {
 	local self = ::AAA_DmgHud;
-	if (!self.CFG.enabled) return;
-	if (!("attacker" in params)) return;
-	local attacker = GetPlayerFromUserID(params.attacker);
-	if (!self.IsHumanSurvivor(attacker)) return;
-
 	local dmgType = ("type" in params) ? params.type : 0;
 	local weapon = ("weapon" in params && params.weapon != null) ? params.weapon : "";
 	local isFireDot = self.IsFireDotDamage(dmgType, weapon);
+	local entIdx = ("entityid" in params) ? params.entityid : -1;
+	local rawAtk = ("attacker" in params && params.attacker != null && params.attacker > 0) ? GetPlayerFromUserID(params.attacker) : null;
+	local attacker = rawAtk;
+	local ent = null;
+	local isWitch = false;
+	if (self.IsAnySurvivor(rawAtk))
+	{
+		if (!isFireDot || self.HasLiveWitch())
+		{
+			ent = (entIdx > 0) ? EntIndexToHScript(entIdx) : null;
+			isWitch = (ent != null && ent.IsValid() && ent.GetClassname() == "witch");
+			if (isWitch)
+			{
+				self._hasWitchCached = true;
+				self._witchScanTime = Time();
+			}
+		}
+		if ((isWitch || isFireDot) && entIdx > 0)
+		{
+			self.RememberTargetAttacker(entIdx, rawAtk, isFireDot);
+		}
+		if (!self.IsHumanSurvivor(rawAtk)) return;
+	}
+	else
+	{
+		local isBlast = ((dmgType & 0x40) != 0);
+		if (!isBlast && !(isFireDot && self.HasLiveWitch())) return;
+		ent = (entIdx > 0) ? EntIndexToHScript(entIdx) : null;
+		isWitch = (ent != null && ent.IsValid() && ent.GetClassname() == "witch");
+		if (!isBlast && !isWitch) return;
+		local atkEntIdx = ("attackerentid" in params && params.attackerentid != null) ? params.attackerentid : 0;
+		attacker = self.ResolveIndirectKillAttacker(null, ent, entIdx, atkEntIdx, dmgType, weapon, isBlast, isFireDot, isWitch);
+		if (!self.IsHumanSurvivor(attacker)) return;
+		if (isWitch)
+		{
+			self._hasWitchCached = true;
+			self._witchScanTime = Time();
+			self.RememberTargetAttacker(entIdx, attacker, isFireDot);
+		}
+	}
 	if (self.CFG.ignore_fire_dot && isFireDot) return;
 	if (self.CFG.ignore_shove && self.IsShoveDamage(attacker, dmgType)) return;
 
@@ -2326,25 +3414,11 @@ else
 	if (isFireDot)
 	{
 		st.totalDmg += amt;
-		if (self.HasLiveWitch())
+		if (self.CFG.enabled && isWitch)
 		{
-			local entIdx = ("entityid" in params) ? params.entityid : -1;
-			local ent = (entIdx > 0) ? EntIndexToHScript(entIdx) : null;
-			if (ent != null && ent.IsValid() && ent.GetClassname() == "witch")
-			{
-				self.QueueFireDot(attacker, ent, entIdx, amt);
-			}
+			self.QueueFireDot(attacker, ent, entIdx, amt);
 		}
 		return;
-	}
-
-	local entIdx = ("entityid" in params) ? params.entityid : -1;
-	local ent = (entIdx > 0) ? EntIndexToHScript(entIdx) : null;
-	local isWitch = (ent != null && ent.IsValid() && ent.GetClassname() == "witch");
-	if (isWitch)
-	{
-		self._hasWitchCached = true;
-		self._witchScanTime = Time();
 	}
 
 	local hg = ("hitgroup" in params) ? params.hitgroup : 0;
@@ -2367,6 +3441,17 @@ else
 	{
 		delete st.hsVictims[entIdx];
 	}
+	st.totalDmg += amt;
+	if (!self.IsHumanSurvivor(rawAtk))
+	{
+		local rt = getroottable();
+		if ("AAA_Hitmarker" in rt && "CFG" in rt.AAA_Hitmarker && rt.AAA_Hitmarker.CFG.enabled && "QueueTrigger" in rt.AAA_Hitmarker)
+		{
+			try { rt.AAA_Hitmarker.QueueTrigger(attacker, rt.AAA_Hitmarker.TIERS.BODY, false, false); } catch (eHmI) {}
+		}
+	}
+	if (!self.CFG.enabled) return;
+
 	if (entIdx > 0) st.pendingTargetKey = entIdx;
 
 	if ((st.pendingTargetPos == null || isHs) && ent != null && ent.IsValid())
@@ -2375,7 +3460,6 @@ else
 		if (pos != null) st.pendingTargetPos = pos;
 	}
 
-	st.totalDmg += amt;
 	st.pendingDmg += amt;
 	if (isHs) st.pendingHs = true;
 
@@ -2392,17 +3476,28 @@ else
 ::AAA_DmgHud.OnGameEvent_player_hurt <- function(params)
 {
 	local self = ::AAA_DmgHud;
-	if (!self.CFG.enabled) return;
-	if (!("attacker" in params) || !("userid" in params)) return;
-	local attacker = GetPlayerFromUserID(params.attacker);
+	if (!("userid" in params)) return;
 	local victim = GetPlayerFromUserID(params.userid);
-	if (!self.IsHumanSurvivor(attacker)) return;
-	if (victim == null || !victim.IsValid() || victim == attacker || victim.IsSurvivor()) return;
+	if (victim == null || !victim.IsValid() || victim.IsSurvivor()) return;
 	if (victim.GetZombieType() == 8 && victim.IsIncapacitated()) return;
 
 	local dmgType = ("type" in params) ? params.type : 0;
 	local weapon = ("weapon" in params && params.weapon != null) ? params.weapon : "";
 	local isFireDot = self.IsFireDotDamage(dmgType, weapon);
+	local vIdx = victim.GetEntityIndex();
+	local rawAtk = ("attacker" in params && params.attacker != null && params.attacker > 0) ? GetPlayerFromUserID(params.attacker) : null;
+	if (self.IsAnySurvivor(rawAtk))
+	{
+		self.RememberTargetAttacker(vIdx, rawAtk, isFireDot);
+	}
+	local rawAtkEntIdx = ("attackerentid" in params && params.attackerentid != null) ? params.attackerentid : 0;
+	local isBlast = ((dmgType & 0x40) != 0);
+	local isTank = (victim.GetZombieType() == 8);
+	local attacker = self.IsHumanSurvivor(rawAtk)
+		? rawAtk
+		: self.ResolveIndirectKillAttacker(rawAtk, victim, vIdx, rawAtkEntIdx, dmgType, weapon, isBlast, isFireDot, isTank);
+	if (!self.IsHumanSurvivor(attacker) || victim == attacker) return;
+	if (!self.IsAnySurvivor(rawAtk)) self.RememberTargetAttacker(vIdx, attacker, isFireDot);
 	if (self.CFG.ignore_fire_dot && isFireDot) return;
 	if (self.CFG.ignore_shove && self.IsShoveDamage(attacker, dmgType)) return;
 
@@ -2410,11 +3505,10 @@ else
 	if (amt <= 0) return;
 
 	local st = self.GetPlayerState(attacker);
-	local vIdx = victim.GetEntityIndex();
 	if (isFireDot)
 	{
 		st.totalDmg += amt;
-		self.QueueFireDot(attacker, victim, vIdx, amt);
+		if (self.CFG.enabled) self.QueueFireDot(attacker, victim, vIdx, amt);
 		return;
 	}
 
@@ -2429,11 +3523,20 @@ else
 	{
 		delete st.hsVictims[vIdx];
 	}
+	st.totalDmg += amt;
+	if (!self.IsHumanSurvivor(rawAtk))
+	{
+		local rt = getroottable();
+		if ("AAA_Hitmarker" in rt && "CFG" in rt.AAA_Hitmarker && rt.AAA_Hitmarker.CFG.enabled && "QueueTrigger" in rt.AAA_Hitmarker)
+		{
+			try { rt.AAA_Hitmarker.QueueTrigger(attacker, rt.AAA_Hitmarker.TIERS.BODY, false, false); } catch (eHmI) {}
+		}
+	}
+	if (!self.CFG.enabled) return;
 
 	local pos = self.GetEntityWorldAnchor(victim);
 	if (pos != null) st.pendingTargetPos = pos;
 
-	st.totalDmg += amt;
 	st.pendingDmg += amt;
 	st.pendingSpecial = true;
 	st.pendingShowHp = true;
@@ -2493,25 +3596,43 @@ else
 ::AAA_DmgHud.OnGameEvent_infected_death <- function(params)
 {
 	local self = ::AAA_DmgHud;
-	if (!self.CFG.enabled) return;
-	if (!("attacker" in params)) return;
-	local attacker = GetPlayerFromUserID(params.attacker);
-	if (!self.IsHumanSurvivor(attacker)) return;
-
-	local st = self.GetPlayerState(attacker);
 	local now = Time();
 	local eid = ("infected_id" in params) ? params.infected_id : (("entityid" in params) ? params.entityid : -1);
 	if (eid > 0 && (eid in self._killedBosses) && (now - self._killedBosses[eid]) < 5.0) return;
+	if (self.IsKillCredited(eid, now)) return;
 	local ent = (eid > 0) ? EntIndexToHScript(eid) : null;
 	if (ent != null && ent.IsValid() && ent.GetClassname() == "witch") return;
+
+	local rawAtk = ("attacker" in params && params.attacker != null && params.attacker > 0) ? GetPlayerFromUserID(params.attacker) : null;
+	local attacker = rawAtk;
+	if (!self.IsHumanSurvivor(rawAtk))
+	{
+		if (self.IsAnySurvivor(rawAtk))
+		{
+			self.MarkKillCredited(eid);
+			return;
+		}
+		// Never run indirect fallback on anonymous eid<=0 infected_death (emitted by Witch before witch_killed)
+		if (eid <= 0) return;
+		local isBlast = ("blast" in params) && (params.blast == true || params.blast == 1);
+		attacker = self.ResolveIndirectKillAttacker(null, ent, eid, 0, isBlast ? 0x40 : 0, "", isBlast, false, false);
+		if (!self.IsHumanSurvivor(attacker)) return;
+	}
+
+	local st = self.GetPlayerState(attacker);
 	// server.dll Witch::Event_Killed calls Infected::Event_Killed (emitting infected_death with infected_id=0 and gender=2/19) before witch_killed
 	local gender = ("gender" in params) ? params.gender : 0;
 	if (eid <= 0 && (gender == 2 || gender == 19 || gender == 0) && self.ConsumeWitchPreCredit(st, now)) return;
-	if (eid > 0 && st.pendingTargetKey == 0) st.pendingTargetKey = eid;
-	if (eid > 0 && st.pendingTargetPos == null)
+	self.MarkKillCredited(eid);
+	if (eid > 0 && (eid in self._bossLastAttacker)) delete self._bossLastAttacker[eid];
+	if (self.CFG.enabled)
 	{
-		local pos = self.GetEntityWorldAnchor(ent);
-		if (pos != null) st.pendingTargetPos = pos;
+		if (eid > 0 && st.pendingTargetKey == 0) st.pendingTargetKey = eid;
+		if (eid > 0 && st.pendingTargetPos == null)
+		{
+			local pos = self.GetEntityWorldAnchor(ent);
+			if (pos != null) st.pendingTargetPos = pos;
+		}
 	}
 
 	local isHs = ("headshot" in params) && (params.headshot == true || params.headshot == 1);
@@ -2536,7 +3657,7 @@ else
 	self.ScheduleFlush(attacker, st);
 };
 
-::AAA_DmgHud.RecordBossKill <- function(attacker, victimEnt, vIdx, isHs, isWitch = false)
+::AAA_DmgHud.RecordBossKill <- function(attacker, victimEnt, vIdx, isHs, isWitch = false, triggerHmFallback = false)
 {
 	local self = ::AAA_DmgHud;
 	local st = self.GetPlayerState(attacker);
@@ -2547,6 +3668,7 @@ else
 	if (vIdx > 0 && !isHs && (vIdx in st.hsVictims)) isHs = true;
 	if (vIdx > 0 && (vIdx in st.hsVictims)) delete st.hsVictims[vIdx];
 	if (vIdx > 0 && (vIdx in self._maxHpCache)) delete self._maxHpCache[vIdx];
+	if (vIdx > 0 && (vIdx in self._bossLastAttacker)) delete self._bossLastAttacker[vIdx];
 
 	// Deduplicate Tank (player_incapacitated + player_death) and Witch (witch_killed + player_death)
 	// across arbitrary event ordering or adjacent server frames so Boss kills NEVER double-count.
@@ -2607,58 +3729,78 @@ else
 	st.pendingTargetDead = true;
 	if (vIdx > 0) st.pendingTargetKey = vIdx;
 	self.ScheduleFlush(attacker, st);
+	if (triggerHmFallback)
+	{
+		local rt = getroottable();
+		if ("AAA_Hitmarker" in rt && "CFG" in rt.AAA_Hitmarker && rt.AAA_Hitmarker.CFG.enabled && "QueueTrigger" in rt.AAA_Hitmarker)
+		{
+			try { rt.AAA_Hitmarker.QueueTrigger(attacker, rt.AAA_Hitmarker.TIERS.SI_KILL, isHs, true); } catch (eHm) {}
+		}
+	}
 };
 
 ::AAA_DmgHud.OnGameEvent_player_incapacitated <- function(params)
 {
 	// Tank death in L4D2 fires player_incapacitated right before cleanup
 	local self = ::AAA_DmgHud;
-	if (!self.CFG.enabled) return;
-	if (!("attacker" in params) || !("userid" in params)) return;
-	local attacker = GetPlayerFromUserID(params.attacker);
+	if (!("userid" in params)) return;
 	local victim = GetPlayerFromUserID(params.userid);
-	if (!self.IsHumanSurvivor(attacker)) return;
 	if (victim == null || !victim.IsValid() || victim.GetZombieType() != 8) return;
 
 	local vIdx = victim.GetEntityIndex();
-	local st = self.GetPlayerState(attacker);
 	local weapon = ("weapon" in params && params.weapon != null) ? params.weapon : "";
 	local dmgType = ("type" in params) ? params.type : 0;
+	local rawAtk = ("attacker" in params && params.attacker != null && params.attacker > 0) ? GetPlayerFromUserID(params.attacker) : null;
+	local rawAtkEntIdx = ("attackerentid" in params && params.attackerentid != null) ? params.attackerentid : 0;
+	local attacker = self.ResolveIndirectKillAttacker(rawAtk, victim, vIdx, rawAtkEntIdx, dmgType, weapon, (dmgType & 0x40) != 0, self.IsFireDotDamage(dmgType, weapon), true);
+	if (!self.IsHumanSurvivor(attacker)) return;
+
+	local st = self.GetPlayerState(attacker);
 	local canHs = self.CanHeadshotDamage(dmgType, weapon, 1);
 	local isHs = canHs && ((NetProps.GetPropInt(victim, "m_LastHitGroup") == 1) || (vIdx in st.hsVictims));
-	self.RecordBossKill(attacker, victim, vIdx, isHs);
+	self.RecordBossKill(attacker, victim, vIdx, isHs, false, !self.IsHumanSurvivor(rawAtk));
 };
 
 ::AAA_DmgHud.OnGameEvent_player_death <- function(params)
 {
 	local self = ::AAA_DmgHud;
-	if (!self.CFG.enabled) return;
-	if (!("attacker" in params)) return;
-	local attacker = GetPlayerFromUserID(params.attacker);
-	if (!self.IsHumanSurvivor(attacker)) return;
-
+	local now = Time();
+	local rawAtk = ("attacker" in params && params.attacker != null && params.attacker > 0) ? GetPlayerFromUserID(params.attacker) : null;
+	local rawAtkEntIdx = ("attackerentid" in params && params.attackerentid != null) ? params.attackerentid : 0;
 	local weapon = ("weapon" in params && params.weapon != null) ? params.weapon : "";
 	local dmgType = ("type" in params) ? params.type : 0;
+	local isBlast = ((dmgType & 0x40) != 0);
+	local isFire = self.IsFireDotDamage(dmgType, weapon);
 	local canHs = self.CanHeadshotDamage(dmgType, weapon, 1);
 	local isHs = canHs && ("headshot" in params) && (params.headshot == true || params.headshot == 1);
 	if ("userid" in params && params.userid != null && params.userid > 0)
 	{
 		local victim = GetPlayerFromUserID(params.userid);
-		if (victim == null || !victim.IsValid() || victim == attacker || victim.IsSurvivor()) return;
+		if (victim == null || !victim.IsValid() || victim.IsSurvivor()) return;
 		local vIdx = victim.GetEntityIndex();
-		if (victim.GetZombieType() == 8)
+		local isTank = (victim.GetZombieType() == 8);
+		if (!isTank && self.IsKillCredited(vIdx, now)) return;
+		local attacker = self.ResolveIndirectKillAttacker(rawAtk, victim, vIdx, rawAtkEntIdx, dmgType, weapon, isBlast, isFire, isTank);
+		if (!self.IsHumanSurvivor(attacker) || victim == attacker)
+		{
+			if (!isTank && self.IsAnySurvivor(rawAtk)) self.MarkKillCredited(vIdx);
+			return;
+		}
+		if (isTank)
 		{
 			if (!isHs && canHs) isHs = (NetProps.GetPropInt(victim, "m_LastHitGroup") == 1);
-			self.RecordBossKill(attacker, victim, vIdx, isHs);
+			self.RecordBossKill(attacker, victim, vIdx, isHs, false, !self.IsHumanSurvivor(rawAtk));
 			return;
 		}
 
+		self.MarkKillCredited(vIdx);
 		local st = self.GetPlayerState(attacker);
 		local pos = self.GetEntityWorldAnchor(victim);
 		if (pos != null) st.pendingTargetPos = pos;
 		if (!isHs && canHs && vIdx > 0 && (vIdx in st.hsVictims)) isHs = true;
 		if (vIdx > 0 && (vIdx in st.hsVictims)) delete st.hsVictims[vIdx];
 		if (vIdx > 0 && (vIdx in self._maxHpCache)) delete self._maxHpCache[vIdx];
+		if (vIdx > 0 && (vIdx in self._bossLastAttacker)) delete self._bossLastAttacker[vIdx];
 
 		st.kills += 1;
 		st.siKills += 1;
@@ -2669,14 +3811,37 @@ else
 		st.pendingTargetDead = true;
 		if (vIdx > 0) st.pendingTargetKey = vIdx;
 		self.ScheduleFlush(attacker, st);
+		if (!self.IsHumanSurvivor(rawAtk))
+		{
+			local rt = getroottable();
+			if ("AAA_Hitmarker" in rt && "CFG" in rt.AAA_Hitmarker && rt.AAA_Hitmarker.CFG.enabled && "QueueTrigger" in rt.AAA_Hitmarker)
+			{
+				try { rt.AAA_Hitmarker.QueueTrigger(attacker, rt.AAA_Hitmarker.TIERS.SI_KILL, isHs, true); } catch (eHm2) {}
+			}
+		}
 	}
 	else if ("entityid" in params)
 	{
 		local wIdx = params.entityid;
 		local went = (wIdx > 0) ? EntIndexToHScript(wIdx) : null;
 		if (went == null || !went.IsValid() || went.GetClassname() != "witch") return;
-		self.RecordBossKill(attacker, went, wIdx, isHs, true);
+		local attacker = self.ResolveIndirectKillAttacker(rawAtk, went, wIdx, rawAtkEntIdx, dmgType, weapon, isBlast, isFire, true);
+		if (!self.IsHumanSurvivor(attacker)) return;
+		self.RecordBossKill(attacker, went, wIdx, isHs, true, !self.IsHumanSurvivor(rawAtk));
 	}
+};
+
+::AAA_DmgHud.OnGameEvent_tank_killed <- function(params)
+{
+	local self = ::AAA_DmgHud;
+	if (!("userid" in params)) return;
+	local victim = GetPlayerFromUserID(params.userid);
+	if (victim == null || !victim.IsValid() || victim.GetZombieType() != 8) return;
+	local vIdx = victim.GetEntityIndex();
+	local rawAtk = ("attacker" in params && params.attacker != null && params.attacker > 0) ? GetPlayerFromUserID(params.attacker) : null;
+	local attacker = self.ResolveIndirectKillAttacker(rawAtk, victim, vIdx, 0, 0, "", false, false, true);
+	if (!self.IsHumanSurvivor(attacker)) return;
+	self.RecordBossKill(attacker, victim, vIdx, false, false, !self.IsHumanSurvivor(rawAtk));
 };
 
 ::AAA_DmgHud.OnGameEvent_witch_spawn <- function(params)
@@ -2689,21 +3854,20 @@ else
 ::AAA_DmgHud.OnGameEvent_witch_killed <- function(params)
 {
 	local self = ::AAA_DmgHud;
-	if (!self.CFG.enabled) return;
-	if (!("userid" in params)) return;
-	local attacker = GetPlayerFromUserID(params.userid);
-	if (!self.IsHumanSurvivor(attacker)) return;
 	local wIdx = ("witchid" in params) ? params.witchid : -1;
 	local went = (wIdx > 0) ? EntIndexToHScript(wIdx) : null;
+	local rawAtk = ("userid" in params && params.userid != null && params.userid > 0) ? GetPlayerFromUserID(params.userid) : null;
+	local attacker = self.ResolveIndirectKillAttacker(rawAtk, went, wIdx, 0, 0, "", false, false, true);
+	if (!self.IsHumanSurvivor(attacker)) return;
 	local oneShot = ("oneshot" in params) && (params.oneshot == true || params.oneshot == 1);
-	self.RecordBossKill(attacker, went, wIdx, oneShot, true);
+	self.RecordBossKill(attacker, went, wIdx, oneShot, true, !self.IsHumanSurvivor(rawAtk));
 };
 
 ::AAA_DmgHud.OnGameEvent_map_transition <- function(params)
 {
 	local self = ::AAA_DmgHud;
 	self.SaveCampaignState(1);
-	if (self.CFG.enabled && self.CFG.round_report)
+	if ((self.CFG.enabled || self.CFG.hud_enabled) && self.CFG.round_report)
 	{
 		self.PrintStatsSummary(null, "[过关结算]", "[Chapter Stats]");
 	}
@@ -2738,7 +3902,7 @@ else
 	self.RestorePacked2IfDrifted(true);
 	self.ScheduleCode("::AAA_DmgHud.RestorePacked2IfDrifted(true);", 0.20);
 	self.ScheduleCode("::AAA_DmgHud.RestorePacked2IfDrifted(true);", 0.80);
-	if (self.CFG.enabled && self.CFG.round_report)
+	if ((self.CFG.enabled || self.CFG.hud_enabled) && self.CFG.round_report)
 	{
 		self.PrintStatsSummary(null, "[通关战绩]", "[Campaign Stats]");
 	}
@@ -2820,27 +3984,39 @@ else
 ::AAA_DmgHud.ResetPlayerStats <- function(p)
 {
 	local self = ::AAA_DmgHud;
-	local st = self.GetPlayerState(p);
-	st.kills = 0;
-	st.ciKills = 0;
-	st.siKills = 0;
-	st.hiKills = 0;
-	st.hs = 0;
-	st.totalDmg = 0;
-	st.comboCi = 0;
-	st.comboSi = 0;
-	st.comboHi = 0;
-	st.lastCiKillTime = -99.0;
-	st.lastSiKillTime = -99.0;
-	st.lastHiKillTime = -99.0;
-	st.hsVictims = {};
-	st.anonInfDeaths = [];
-	st.witchPreCredit = [];
+	self.GetPlayerState(p);
+	foreach (_, st in self._pStats)
+	{
+		st.kills = 0;
+		st.ciKills = 0;
+		st.siKills = 0;
+		st.hiKills = 0;
+		st.hs = 0;
+		st.totalDmg = 0;
+		st.comboCi = 0;
+		st.comboSi = 0;
+		st.comboHi = 0;
+		st.lastCiKillTime = -99.0;
+		st.lastSiKillTime = -99.0;
+		st.lastHiKillTime = -99.0;
+		st.hsVictims = {};
+		st.anonInfDeaths = [];
+		st.witchPreCredit = [];
+	}
 	self._killedBosses = {};
 	self._killedBossHs = {};
+	self._bossLastAttacker = {};
+	self._propOwners = {};
+	self._killedMeta = {};
+	self._creditedKills = {};
+	self._recentBlastSources = [];
+	self._recentFireSources = [];
 	self._chapterEntryStats = {};
 	self.SaveCampaignState(0);
-	self.SyncHudConVars(0, 0, 0, true);
+	if (self.CFG.hud_enabled && !self._autoYieldHud && !self._hudSuppressed)
+	{
+		self.SyncHudConVars(0, 0, 0, true);
+	}
 	self.UpdateScriptedHud(true);
 };
 
@@ -2944,6 +4120,44 @@ else
 	return "Medium";
 };
 
+::AAA_DmgHud.NormalizePopupMode <- function(mode)
+{
+	if (mode == "kill" || mode == "skull") return mode;
+	return "all";
+};
+
+::AAA_DmgHud.GetPopupModeLabel <- function(mode, lang)
+{
+	local m = ::AAA_DmgHud.NormalizePopupMode(mode);
+	if (lang == "cn")
+	{
+		if (m == "kill") return "仅击杀+1";
+		if (m == "skull") return "纯骷髅";
+		return "伤害+骷髅";
+	}
+	if (m == "kill") return "Kill +1";
+	if (m == "skull") return "Skulls Only";
+	return "Dmg+Skulls";
+};
+
+::AAA_DmgHud.GetDmgTargetLabel <- function(lang = "cn")
+{
+	local self = ::AAA_DmgHud;
+	local c = self.CFG.show_common_dmg;
+	local s = self.CFG.show_si_dmg;
+	if (lang == "cn")
+	{
+		if (c && s) return "全部";
+		if (!c && s) return "仅特感/Boss";
+		if (c && !s) return "仅普通感染者";
+		return "全关";
+	}
+	if (c && s) return "All";
+	if (!c && s) return "SI/Boss Only";
+	if (c && !s) return "Common Only";
+	return "None";
+};
+
 ::AAA_DmgHud.ResolvePopupMenuName <- function(page, lang)
 {
 	local self = ::AAA_DmgHud;
@@ -2953,48 +4167,34 @@ else
 	local tag = (lang == "cn") ? "CN" : "EN";
 	if (page == "main" || page == "0")
 	{
-		return "DmgHudMain_" + tag;
+		local d = self.CFG.enabled ? 1 : 0;
+		local h = (self.CFG.hud_enabled && !self._autoYieldHud) ? 1 : 0;
+		local m = (hasHm && rt.AAA_Hitmarker.CFG.enabled) ? 1 : 0;
+		return format("DmgHudMain_%s_%d%d%d", tag, d, h, m);
 	}
-	if (page == "sw")
-	{
-		return "DmgHudSw_" + tag;
-	}
-	if (page == "1" || page == "sw1")
+	if (page == "dmg" || page == "sw" || page == "1" || page == "sw1" || page == "2" || page == "sw2")
 	{
 		local d = self.CFG.enabled ? 1 : 0;
-		local h = self.CFG.hud_enabled ? 1 : 0;
-		local m = (hasHm && rt.AAA_Hitmarker.CFG.enabled) ? 1 : 0;
-		return format("DmgHud1_%s_%d%d%d", tag, d, h, m);
+		local pmRaw = self.NormalizePopupMode(self.CFG.popup_mode);
+		local pm = (pmRaw == "kill") ? "k" : ((pmRaw == "skull") ? "s" : "a");
+		local c = self.CFG.show_common_dmg ? 1 : 0;
+		local s = self.CFG.show_si_dmg ? 1 : 0;
+		return format("DmgHudDmg_%s_%d_%s_%d%d", tag, d, pm, c, s);
 	}
-	if (page == "2" || page == "sw2")
+	if (page == "dmg_style" || page == "text" || page == "style")
 	{
 		local r = self.CFG.show_target_hp ? 1 : 0;
-		local f = (!self.CFG.ignore_fire_dot && (!hasHm || !rt.AAA_Hitmarker.CFG.ignore_fire_dot)) ? 1 : 0;
-		return format("DmgHud2_%s_%d%d", tag, r, f);
-	}
-	if (page == "audio" || page == "sfx" || page == "vol")
-	{
-		local hv = self.NormalizeAudioVol((hasHm && ("sound_volume" in rt.AAA_Hitmarker.CFG)) ? rt.AAA_Hitmarker.CFG.sound_volume : self.CFG.hm_vol, 50);
-		if (hasHm && !rt.AAA_Hitmarker.CFG.enable_sound) hv = 0;
-		local uv = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
-		return format("DmgHudAud_%s_%d_%d", tag, hv, uv);
-	}
-	if (page == "style")
-	{
-		return "DmgHudStyle_" + tag;
-	}
-	if (page == "text")
-	{
 		local o = self.GetStyle();
-		local s = (self.CFG.size_bias < 0) ? "s" : ((self.CFG.size_bias > 0) ? "l" : "m");
-		return format("DmgHudText_%s_%s_%s", tag, o, s);
+		local sz = (self.CFG.size_bias < 0) ? "s" : ((self.CFG.size_bias > 0) ? "l" : "m");
+		return format("DmgHudDmgSt_%s_%d_%s_%s", tag, r, o, sz);
 	}
 	if (page == "hud")
 	{
+		local h = (self.CFG.hud_enabled && !self._autoYieldHud) ? 1 : 0;
 		local pos = self.CFG.hud_pos;
 		if (pos != "bot" && pos != "low" && pos != "top" && pos != "tr" && pos != "tl") pos = "bot";
 		local sc = self.NormalizeHudScale(self.CFG.hud_scale);
-		return format("DmgHudLay_%s_%s_%s", tag, pos, sc);
+		return format("DmgHudKill_%s_%d_%s_%s", tag, h, pos, sc);
 	}
 	if (page == "nudge")
 	{
@@ -3003,6 +4203,19 @@ else
 	if (page == "nudge2")
 	{
 		return format("DmgHudNudgeOpt_%s_%d", tag, self.NormalizeHudStep(self.CFG.hud_step));
+	}
+	if (page == "hit" || page == "audio" || page == "sfx" || page == "vol")
+	{
+		local m = (hasHm && rt.AAA_Hitmarker.CFG.enabled) ? 1 : 0;
+		local hv = self.NormalizeAudioVol((hasHm && ("sound_volume" in rt.AAA_Hitmarker.CFG)) ? rt.AAA_Hitmarker.CFG.sound_volume : self.CFG.hm_vol, 50);
+		if (hasHm && !rt.AAA_Hitmarker.CFG.enable_sound) hv = 0;
+		local f = (!self.CFG.ignore_fire_dot && (!hasHm || !rt.AAA_Hitmarker.CFG.ignore_fire_dot)) ? 1 : 0;
+		return format("DmgHudHit_%s_%d_%d_%d", tag, m, hv, f);
+	}
+	if (page == "sys")
+	{
+		local uv = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
+		return format("DmgHudSys_%s_%d", tag, uv);
 	}
 	return page;
 };
@@ -3027,52 +4240,88 @@ else
 	local hmVol = self.NormalizeAudioVol((hasHm && ("sound_volume" in rt.AAA_Hitmarker.CFG)) ? rt.AAA_Hitmarker.CFG.sound_volume : self.CFG.hm_vol, 50);
 	if (hasHm && !rt.AAA_Hitmarker.CFG.enable_sound) hmVol = 0;
 	local uiVol = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
+	local cW = format("%c", 1);
+	local cC = format("%c", 3);
+	local cO = format("%c", 4);
+	local cG = format("%c", 5);
+	local stCol = function(v, cn)
+	{
+		if (v) return cG + (cn ? "开" : "ON") + cW;
+		return cO + (cn ? "关" : "OFF") + cW;
+	};
+	local volCol = function(v, cn)
+	{
+		local lbl = ::AAA_DmgHud.FormatVolLabel(v, cn ? "cn" : "en");
+		return ((v > 0) ? cG : cO) + lbl + cW;
+	};
 	if (lang == "cn")
 	{
-		local onS = "开";
-		local offS = "关";
-		local hmS = hasHm ? (rt.AAA_Hitmarker.CFG.enabled ? onS : offS) : "未加载";
+		local hmS = hasHm ? stCol(rt.AAA_Hitmarker.CFG.enabled, true) : (cO + "未加载" + cW);
 		local hdr = (notice != "")
-			? ("[伤害HUD] " + notice + " (30s内输数字继续 / q退出)")
-			: "=== [伤害HUD] 设置菜单 (按Y输数字, 切英文打 12 或 !dmghud en) ===";
-		ClientPrint(p, 5, hdr);
-		ClientPrint(p, 5, format("[1] 3D飘字:%s  [3] 血环:%s  [4] 计数栏:%s  [9] 打击X:%s",
-			self.CFG.enabled ? onS : offS,
-			self.CFG.show_target_hp ? onS : offS,
-			self.CFG.hud_enabled ? onS : offS,
-			hmS));
-		ClientPrint(p, 5, format("[5] 描边:%s  [6] 字号:%s  [7] 位置:%s  [8] 大小:%s",
-			self.GetOutlineLabel(self.GetStyle(), "cn"),
-			self.GetSizeLabel(self.CFG.size_bias, "cn"),
-			self.GetPosLabel(self.CFG.hud_pos, "cn"),
-			self.NormalizeHudScale(self.CFG.hud_scale)));
-		ClientPrint(p, 5, format("[10] 火烧:%s  [13] 打击音量:%s  [14] 菜单音量:%s",
-			fireOn ? onS : offS,
-			self.FormatVolLabel(hmVol, "cn"),
-			self.FormatVolLabel(uiVol, "cn")));
-		ClientPrint(p, 5, "[12] English  [0] 清零  [q] 退出");
+			? (cO + "[伤害HUD] " + cW + notice)
+			: (cO + "[伤害HUD] " + cW + "输入 " + cO + "!dh 编号" + cW + " 切换 (例: !dh 1)");
+		ClientPrint(p, 3, hdr);
+		ClientPrint(p, 3, format("%s飘字 | %s1.%s开关:%s  %s2.%s内容:%s  %s3.%s目标:%s",
+			cC,
+			cO, cW, stCol(self.CFG.enabled, true),
+			cO, cW, self.GetPopupModeLabel(self.CFG.popup_mode, "cn"),
+			cO, cW, self.GetDmgTargetLabel("cn")));
+		ClientPrint(p, 3, format("%s外观 | %s4.%s血环:%s  %s5.%s描边:%s  %s6.%s字号:%s",
+			cC,
+			cO, cW, stCol(self.CFG.show_target_hp, true),
+			cO, cW, self.GetOutlineLabel(self.GetStyle(), "cn"),
+			cO, cW, self.GetSizeLabel(self.CFG.size_bias, "cn")));
+		local hudLblCn = self._autoYieldHud ? (cO + "让位" + cW) : stCol(self.CFG.hud_enabled, true);
+		ClientPrint(p, 3, format("%s计数 | %s7.%s计数栏:%s  %s8.%s位置:%s  %s9.%s大小:%s  %s0.%s清零",
+			cC,
+			cO, cW, hudLblCn,
+			cO, cW, self.GetPosLabel(self.CFG.hud_pos, "cn"),
+			cO, cW, self.NormalizeHudScale(self.CFG.hud_scale),
+			cO, cW));
+		ClientPrint(p, 3, format("%s打击 | %s10.%s打击X:%s  %s11.%s打击音:%s  %s12.%s火烧:%s",
+			cC,
+			cO, cW, hmS,
+			cO, cW, volCol(hmVol, true),
+			cO, cW, stCol(fireOn, true)));
+		ClientPrint(p, 3, format("%s系统 | %s13.%s菜单音:%s  %s14.%s语言:中文  %s重置:%s!dh reset",
+			cC,
+			cO, cW, volCol(uiVol, true),
+			cO, cW,
+			cO, cW));
 		return;
 	}
-	local hmOn = hasHm ? (rt.AAA_Hitmarker.CFG.enabled ? "ON" : "OFF") : "N/A";
+	local hmOn = hasHm ? stCol(rt.AAA_Hitmarker.CFG.enabled, false) : (cO + "N/A" + cW);
 	local hdrEn = (notice != "")
-		? ("[DmgHUD] " + notice + " (type # within 30s / q to exit)")
-		: "=== [DmgHUD] Settings (Press Y + #, Chinese: 12 or !dmghud cn) ===";
-	ClientPrint(p, 5, hdrEn);
-	ClientPrint(p, 5, format("[1] 3D Dmg:%s  [3] HP Ring:%s  [4] Kill HUD:%s  [9] Hit X:%s",
-		self.CFG.enabled ? "ON" : "OFF",
-		self.CFG.show_target_hp ? "ON" : "OFF",
-		self.CFG.hud_enabled ? "ON" : "OFF",
-		hmOn));
-	ClientPrint(p, 5, format("[5] Outline:%s  [6] Size:%s  [7] Pos:%s  [8] Scale:%s",
-		self.GetOutlineLabel(self.GetStyle(), "en"),
-		self.GetSizeLabel(self.CFG.size_bias, "en"),
-		self.GetPosLabel(self.CFG.hud_pos, "en"),
-		self.NormalizeHudScale(self.CFG.hud_scale)));
-	ClientPrint(p, 5, format("[10] Fire:%s  [13] Hit Vol:%s  [14] UI Vol:%s",
-		fireOn ? "ON" : "OFF",
-		self.FormatVolLabel(hmVol, "en"),
-		self.FormatVolLabel(uiVol, "en")));
-	ClientPrint(p, 5, "[12] 中文  [0] Reset  [q] Exit");
+		? (cO + "[DmgHUD] " + cW + notice)
+		: (cO + "[DmgHUD] " + cW + "Type " + cO + "!dh #" + cW + " to toggle (e.g. !dh 1)");
+	ClientPrint(p, 3, hdrEn);
+	ClientPrint(p, 3, format("%s3D   | %s1.%sDmg:%s  %s2.%sMode:%s  %s3.%sTarget:%s",
+		cC,
+		cO, cW, stCol(self.CFG.enabled, false),
+		cO, cW, self.GetPopupModeLabel(self.CFG.popup_mode, "en"),
+		cO, cW, self.GetDmgTargetLabel("en")));
+	ClientPrint(p, 3, format("%sLook | %s4.%sRing:%s  %s5.%sOut:%s  %s6.%sSize:%s",
+		cC,
+		cO, cW, stCol(self.CFG.show_target_hp, false),
+		cO, cW, self.GetOutlineLabel(self.GetStyle(), "en"),
+		cO, cW, self.GetSizeLabel(self.CFG.size_bias, "en")));
+	local hudLblEn = self._autoYieldHud ? (cO + "Yield" + cW) : stCol(self.CFG.hud_enabled, false);
+	ClientPrint(p, 3, format("%sHUD  | %s7.%sKillHUD:%s  %s8.%sPos:%s  %s9.%sScale:%s  %s0.%sZero",
+		cC,
+		cO, cW, hudLblEn,
+		cO, cW, self.GetPosLabel(self.CFG.hud_pos, "en"),
+		cO, cW, self.NormalizeHudScale(self.CFG.hud_scale),
+		cO, cW));
+	ClientPrint(p, 3, format("%sHit  | %s10.%sHitX:%s  %s11.%sHitVol:%s  %s12.%sFire:%s",
+		cC,
+		cO, cW, hmOn,
+		cO, cW, volCol(hmVol, false),
+		cO, cW, stCol(fireOn, false)));
+	ClientPrint(p, 3, format("%sSys  | %s13.%sUIVol:%s  %s14.%sLang:EN  %sReset:%s!dh reset",
+		cC,
+		cO, cW, volCol(uiVol, false),
+		cO, cW,
+		cO, cW));
 };
 
 ::AAA_DmgHud.ResolveUiSfxPath <- function(kind = "nav", volOverride = null)
@@ -3141,7 +4390,14 @@ else
 	local rt = getroottable();
 	local st = self.GetPlayerState(p);
 	local isCn = (lang == "cn");
-	local onOff = function(v, cn) { return cn ? (v ? "开" : "关") : (v ? "ON" : "OFF"); };
+	local cW = format("%c", 1);
+	local cO = format("%c", 4);
+	local cG = format("%c", 5);
+	local onOff = function(v, cn)
+	{
+		if (v) return cG + (cn ? "开" : "ON") + cW;
+		return cO + (cn ? "关" : "OFF") + cW;
+	};
 	local notice = "";
 	self._lastUiSfx = "nav";
 	if (choice == "1")
@@ -3163,6 +4419,27 @@ else
 		}
 		notice = (isCn ? "3D 伤害飘字 -> " : "3D Damage -> ") + onOff(self.CFG.enabled, isCn);
 	}
+	else if (choice == "2")
+	{
+		// Cycle: All (1,1) -> SI/Boss Only (0,1) -> Common Only (1,0) -> All (1,1)
+		if (self.CFG.show_common_dmg && self.CFG.show_si_dmg)
+		{
+			self.CFG.show_common_dmg = false;
+			self.CFG.show_si_dmg = true;
+		}
+		else if (!self.CFG.show_common_dmg && self.CFG.show_si_dmg)
+		{
+			self.CFG.show_common_dmg = true;
+			self.CFG.show_si_dmg = false;
+		}
+		else
+		{
+			self.CFG.show_common_dmg = true;
+			self.CFG.show_si_dmg = true;
+		}
+		self._lastUiSfx = "tick";
+		notice = (isCn ? "飘字目标 -> " : "Dmg Targets -> ") + self.GetDmgTargetLabel(lang);
+	}
 	else if (choice == "3")
 	{
 		self.CFG.show_target_hp = !self.CFG.show_target_hp;
@@ -3171,10 +4448,33 @@ else
 	}
 	else if (choice == "4")
 	{
-		self.CFG.hud_enabled = !self.CFG.hud_enabled;
+		local effHud = self.CFG.hud_enabled && !self._autoYieldHud;
+		if (!effHud)
+		{
+			self.CFG.hud_enabled = true;
+			self._autoYieldHud = false;
+			self._userForcedHud = true;
+			if (self._extHasKillConflict) self.CFG.hud_force = true;
+		}
+		else
+		{
+			self.CFG.hud_enabled = false;
+			self._autoYieldHud = false;
+			self._userForcedHud = false;
+			self.CFG.hud_force = false;
+		}
 		self._lastUiSfx = self.CFG.hud_enabled ? "on" : "off";
 		self.UpdateScriptedHud(true);
-		notice = (isCn ? "底部三色计数栏 -> " : "Bottom Kill HUD -> ") + onOff(self.CFG.hud_enabled, isCn);
+		if (self._extHasKillConflict)
+		{
+			notice = self.CFG.hud_enabled
+				? (isCn ? "底部三色计数栏 -> " + onOff(true, true) + " (已覆盖外部 HUD 并永久保存，再次关闭可随时切回)" : "Bottom Kill HUD -> " + onOff(true, false) + " (saved override over external HUD; toggle OFF to restore)")
+				: (isCn ? "底部三色计数栏 -> " + onOff(false, true) + " (已自动切回外部 HUD 并永久保存)" : "Bottom Kill HUD -> " + onOff(false, false) + " (restored external HUD & saved)");
+		}
+		else
+		{
+			notice = (isCn ? "底部三色计数栏 -> " : "Bottom Kill HUD -> ") + onOff(self.CFG.hud_enabled, isCn);
+		}
 	}
 	else if (choice == "5")
 	{
@@ -3195,6 +4495,26 @@ else
 	{
 		self.CFG.size_bias = (self.CFG.size_bias < 0) ? 0 : ((self.CFG.size_bias == 0) ? 1 : -1);
 		notice = (isCn ? "飘字字号 -> " : "Text Size -> ") + self.GetSizeLabel(self.CFG.size_bias, lang);
+	}
+	else if (choice == "11" || choice == "popup_mode" || choice == "mode" || choice == "content" || choice == "pm_all" || choice == "pm_kill" || choice == "pm_skull" || choice == "toggle_skull")
+	{
+		local curPm = self.NormalizePopupMode(self.CFG.popup_mode);
+		local nxtPm = "all";
+		if (choice == "pm_all" || choice == "pm_kill" || choice == "pm_skull")
+		{
+			nxtPm = choice.slice(3);
+		}
+		else if (choice == "toggle_skull")
+		{
+			nxtPm = (curPm == "skull") ? "all" : "skull";
+		}
+		else
+		{
+			nxtPm = (curPm == "all") ? "kill" : ((curPm == "kill") ? "skull" : "all");
+		}
+		self.CFG.popup_mode = nxtPm;
+		self._lastUiSfx = "tick";
+		notice = (isCn ? "3D 飘字内容 -> " : "3D Content -> ") + self.GetPopupModeLabel(nxtPm, lang);
 	}
 	else if (choice == "7")
 	{
@@ -3375,18 +4695,78 @@ else
 		self._lastUiSfx = (!nextIgnore) ? "on" : "off";
 		notice = (isCn ? "燃烧瓶火烧反馈 -> " : "Fire DOT Feedback -> ") + onOff(!nextIgnore, isCn);
 	}
-	else if (choice == "text_default")
+	else if (choice == "dmg_default")
 	{
+		self.CFG.enabled = true;
+		self.CFG.popup_mode = "all";
+		self.CFG.show_common_dmg = true;
+		self.CFG.show_si_dmg = true;
+		self.CFG.show_target_hp = true;
 		self.CFG.outline = "light";
 		self.CFG.size_bias = 0;
 		self._lastUiSfx = "reset";
 		self.PrecacheStyleAssets("light");
-		notice = isCn ? "飘字样式已恢复默认 (轻描边 / 中)" : "Floating text style reset to default (Light / Medium)";
+		self.EnsureWarmPool(16, 6);
+		notice = isCn ? "3D 伤害飘字已全部恢复默认 (开 / 伤害+骷髅 / 全部 / 血环开 / 轻描边 / 中)" : "3D Damage settings reset to default";
+	}
+	else if (choice == "hit_default")
+	{
+		self.EnsureHitmarkerLoaded();
+		self.CFG.hm_enabled = true;
+		self.CFG.hm_vol = 50;
+		self.CFG.hm_sound = true;
+		self.CFG.ignore_fire_dot = false;
+		self.ApplyHitmarkerPrefs();
+		self._lastUiSfx = "reset";
+		self.UpdateScriptedHud(true);
+		notice = isCn ? "准星打击与音效已恢复默认 (打击X开 / 音量50% / 火烧开)" : "Hitmarker & SFX reset to default (X ON / 50% / Fire ON)";
+	}
+	else if (choice == "all_default")
+	{
+		self.EnsureHitmarkerLoaded();
+		self.CFG.enabled = true;
+		self.CFG.popup_mode = "all";
+		self.CFG.show_common_dmg = true;
+		self.CFG.show_si_dmg = true;
+		self.CFG.show_target_hp = true;
+		self.CFG.outline = "light";
+		self.CFG.size_bias = 0;
+		self.CFG.hud_enabled = true;
+		self.CFG.hud_force = false;
+		self._autoYieldHud = false;
+		self._userForcedHud = true;
+		self.CFG.hud_pos = "bot";
+		self.CFG.hud_scale = "1080p";
+		self.CFG.hud_off_x = 0;
+		self.CFG.hud_off_y = 0;
+		self.CFG.hud_step = 6;
+		self.CFG.ignore_fire_dot = false;
+		self.CFG.hm_enabled = true;
+		self.CFG.hm_sound = true;
+		self.CFG.hm_vol = 50;
+		self.CFG.ui_sfx = true;
+		self.CFG.ui_vol = 50;
+		self.ApplyHitmarkerPrefs();
+		self.PrecacheStyleAssets("light");
+		self._lastUiSfx = "reset";
+		self.EnsureWarmPool(16, 6);
+		self.UpdateScriptedHud(true);
+		notice = isCn ? "全部设置已恢复默认 (已保留当前语言)" : "All settings reset to default (language preserved)";
+	}
+	else if (choice == "text_default")
+	{
+		self.CFG.outline = "light";
+		self.CFG.size_bias = 0;
+		self.CFG.popup_mode = "all";
+		self._lastUiSfx = "reset";
+		self.PrecacheStyleAssets("light");
+		notice = isCn ? "飘字样式已恢复默认 (轻描边 / 中 / 伤害+骷髅)" : "Floating text style reset to default (Light / Medium / Dmg+Skulls)";
 	}
 	else if (choice == "style_default")
 	{
 		self.CFG.outline = "light";
 		self.CFG.size_bias = 0;
+		self.CFG.popup_mode = "all";
 		self.CFG.hud_pos = "bot";
 		self.CFG.hud_scale = "1080p";
 		self.CFG.hud_off_x = 0;
@@ -3401,6 +4781,9 @@ else
 		self.EnsureHitmarkerLoaded();
 		self.CFG.enabled = true;
 		self.CFG.hud_enabled = true;
+		self.CFG.hud_force = false;
+		self._autoYieldHud = false;
+		self._userForcedHud = true;
 		self.CFG.hm_enabled = true;
 		if (("AAA_Hitmarker" in rt) && ("CFG" in rt.AAA_Hitmarker))
 		{
@@ -3415,6 +4798,7 @@ else
 	{
 		self.EnsureHitmarkerLoaded();
 		self.CFG.show_common_dmg = true;
+		self.CFG.show_si_dmg = true;
 		self.CFG.show_target_hp = true;
 		self.CFG.ignore_fire_dot = false;
 		if (("AAA_Hitmarker" in rt) && ("CFG" in rt.AAA_Hitmarker))
@@ -3422,15 +4806,19 @@ else
 			rt.AAA_Hitmarker.CFG.ignore_fire_dot = false;
 		}
 		self._lastUiSfx = "reset";
-		notice = isCn ? "细节开关已恢复默认 (血环 / 火烧 全开)" : "Detail toggles reset to default (All ON)";
+		notice = isCn ? "细节开关已恢复默认 (飘字目标:全部 / 血环 / 火烧 全开)" : "Detail toggles reset to default (Targets:All / HP Ring / Fire ON)";
 	}
 	else if (choice == "toggles_default")
 	{
 		self.EnsureHitmarkerLoaded();
 		self.CFG.enabled = true;
 		self.CFG.show_common_dmg = true;
+		self.CFG.show_si_dmg = true;
 		self.CFG.show_target_hp = true;
 		self.CFG.hud_enabled = true;
+		self.CFG.hud_force = false;
+		self._autoYieldHud = false;
+		self._userForcedHud = true;
 		self.CFG.ignore_fire_dot = false;
 		self.CFG.hm_enabled = true;
 		self.CFG.hm_sound = true;
@@ -3452,8 +4840,9 @@ else
 		if (hasHm && !rt.AAA_Hitmarker.CFG.enable_sound) hmVol = 0;
 		if (isCn)
 		{
-			notice = format("飘字:%s 血环:%s 计数栏:%s(%s/%s) 描边:%s 字号:%s 打击反馈:%s 打击音量:%s 菜单音量:%s 火烧:%s | 本局击杀:%d",
+			notice = format("飘字:%s(%s) 血环:%s 计数栏:%s(%s/%s) 描边:%s 字号:%s 打击反馈:%s 打击音量:%s 菜单音量:%s 火烧:%s | 本局击杀:%d",
 				onOff(self.CFG.enabled, true),
+				self.GetPopupModeLabel(self.CFG.popup_mode, "cn"),
 				onOff(self.CFG.show_target_hp, true),
 				onOff(self.CFG.hud_enabled, true),
 				self.GetPosLabel(self.CFG.hud_pos, "cn"),
@@ -3468,8 +4857,9 @@ else
 		}
 		else
 		{
-			notice = format("Dmg:%s HP:%s HUD:%s(%s/%s) Out:%s Size:%s HM:%s HitVol:%s UIVol:%s Fire:%s | Kills:%d",
+			notice = format("Dmg:%s(%s) HP:%s HUD:%s(%s/%s) Out:%s Size:%s HM:%s HitVol:%s UIVol:%s Fire:%s | Kills:%d",
 				onOff(self.CFG.enabled, false),
+				self.GetPopupModeLabel(self.CFG.popup_mode, "en"),
 				onOff(self.CFG.show_target_hp, false),
 				onOff(self.CFG.hud_enabled, false),
 				self.GetPosLabel(self.CFG.hud_pos, "en"),
@@ -3502,23 +4892,37 @@ else
 	return notice;
 };
 
+::AAA_DmgHud.MapChatMenuChoice <- function(choice)
+{
+	if (choice == "1" || choice == "dmg") return "1";
+	if (choice == "2" || choice == "mode" || choice == "content") return "popup_mode";
+	if (choice == "skull" || choice == "skulls") return "toggle_skull";
+	if (choice == "3" || choice == "target" || choice == "targets") return "2";
+	if (choice == "4" || choice == "hp" || choice == "ring") return "3";
+	if (choice == "5" || choice == "outline") return "5";
+	if (choice == "6" || choice == "size") return "6";
+	if (choice == "7" || choice == "hud") return "4";
+	if (choice == "8" || choice == "pos") return "7";
+	if (choice == "9" || choice == "scale") return "8";
+	if (choice == "0" || choice == "zero" || choice == "clear") return "0";
+	if (choice == "10" || choice == "hm" || choice == "hit" || choice == "hitmarker") return "9";
+	if (choice == "11" || choice == "hmvol" || choice == "vol") return "hmvol";
+	if (choice == "12" || choice == "fire") return "10";
+	if (choice == "13" || choice == "uivol" || choice == "menuvol") return "uivol";
+	if (choice == "14" || choice == "lang" || choice == "toggle_lang") return "toggle_lang";
+	if (choice == "reset" || choice == "default" || choice == "all_default") return "all_default";
+	return choice;
+};
+
 ::AAA_DmgHud.HandleMenuChoice <- function(p, choice, lang = "cn")
 {
 	local self = ::AAA_DmgHud;
-	local eid = p.GetEntityIndex();
-	if (choice == "q" || choice == "x" || choice == "exit" || choice == "close")
-	{
-		if (eid in self._menuUntil) delete self._menuUntil[eid];
-		self.PlayUiSfx(p, "off");
-		ClientPrint(p, 5, (lang == "cn") ? "[伤害HUD] 已退出设置菜单 (输入 !dmghud 或 !dh 重新打开)" : "[DmgHUD] Menu closed (type !dmghud or !dh to reopen)");
-		return true;
-	}
-	local notice = self.ApplyMenuAction(p, choice, lang);
+	local mapped = self.MapChatMenuChoice(choice);
+	local notice = self.ApplyMenuAction(p, mapped, lang);
 	if (notice == "") return false;
 	self.PlayUiSfx(p, self._lastUiSfx);
-	local activeLang = (choice == "12" || choice == "toggle_lang" || choice == "lang") ? self.CFG.menu_lang : lang;
-	self._menuUntil[eid] <- Time() + 30.0;
-	self._menuLang[eid] <- activeLang;
+	local activeLang = (mapped == "toggle_lang") ? self.CFG.menu_lang : lang;
+	self._menuLang[p.GetEntityIndex()] <- activeLang;
 	self.PrintMenu(p, activeLang, notice);
 	return true;
 };
@@ -3526,6 +4930,10 @@ else
 ::AAA_DmgHud.OnUserCmd <- function(player, rawArg)
 {
 	local self = ::AAA_DmgHud;
+	local now = Time();
+	if (rawArg == self._lastUccArg && (now - self._lastUccTime) < 0.04) return;
+	self._lastUccTime = now;
+	self._lastUccArg = rawArg;
 	local p = self.IsHumanSurvivor(player) ? player : null;
 	if (p == null)
 	{
@@ -3586,7 +4994,9 @@ else
 	if (notice != "")
 	{
 		self.PlayUiSfx(p, self._lastUiSfx);
-		ClientPrint(p, 5, ((outLang == "cn") ? "[伤害HUD] " : "[DmgHUD] ") + notice);
+		local cW = format("%c", 1);
+		local cO = format("%c", 4);
+		ClientPrint(p, 3, cO + ((outLang == "cn") ? "[伤害HUD] " : "[DmgHUD] ") + cW + notice);
 	}
 	if (reopenTarget != "" && reopenTarget != "none")
 	{
@@ -3594,43 +5004,137 @@ else
 	}
 };
 
+::AAA_DmgHud.HandleUserCmdRaw <- function(player, arg)
+{
+	if (arg == null || typeof(arg) != "string") return false;
+	local trimmed = strip(arg);
+	if (trimmed.len() >= 3 && trimmed.slice(0, 3).tolower() == "dh,")
+	{
+		if ("AAA_DmgHud" in getroottable() && "OnUserCmd" in ::AAA_DmgHud)
+		{
+			::AAA_DmgHud.OnUserCmd(player, trimmed);
+			return true;
+		}
+	}
+	return false;
+};
+
+::AAA_DmgHud.HandleUserCmdVslib <- function(vplayer, argArray, rawArg)
+{
+	local ent = vplayer;
+	if (vplayer != null && (typeof(vplayer) == "table" || typeof(vplayer) == "instance"))
+	{
+		try { if ("_ent" in vplayer) ent = vplayer._ent; } catch (e) {}
+	}
+	::AAA_DmgHud.HandleUserCmdRaw(ent, rawArg);
+};
+
 ::AAA_DmgHud.InstallUserCmdHook <- function()
 {
+	local self = ::AAA_DmgHud;
 	local rt = getroottable();
-	local targets = [];
-	if ("g_ModeScript" in rt && typeof(rt.g_ModeScript) == "table") targets.append(rt.g_ModeScript);
-	if ("DirectorScript" in rt && typeof(rt.DirectorScript) == "table"
-		&& "MapScript" in rt.DirectorScript && typeof(rt.DirectorScript.MapScript) == "table")
+
+	// 1) Left 4 Lib / Left 4 Bots 2 (HooksHub): native registration, zero monkey-patching
+	if ("HooksHub" in rt && rt.HooksHub != null && "SetUserConsoleCommand" in rt.HooksHub)
 	{
-		local ms = rt.DirectorScript.MapScript;
-		if (targets.len() == 0 || targets[0] != ms) targets.append(ms);
-	}
-	foreach (tbl in targets)
-	{
-		if ("_aaaDmgHudUccWrapped" in tbl && tbl._aaaDmgHudUccWrapped) continue;
-		local prevFn = ("UserConsoleCommand" in tbl && typeof(tbl.UserConsoleCommand) == "function") ? tbl.UserConsoleCommand : null;
-		tbl._aaaDmgHudPrevUcc <- prevFn;
-		tbl._aaaDmgHudUccWrapped <- true;
-		tbl.UserConsoleCommand <- function(player, arg)
+		try
 		{
-			if (arg != null && typeof(arg) == "string")
-			{
-				local trimmed = strip(arg);
-				if (trimmed.len() >= 3 && trimmed.slice(0, 3).tolower() == "dh,")
-				{
-					if ("AAA_DmgHud" in getroottable() && "OnUserCmd" in ::AAA_DmgHud)
-					{
-						::AAA_DmgHud.OnUserCmd(player, trimmed);
-						return;
-					}
-				}
-			}
-			if ("_aaaDmgHudPrevUcc" in this && this._aaaDmgHudPrevUcc != null)
-			{
-				this._aaaDmgHudPrevUcc(player, arg);
-			}
-		};
+			rt.HooksHub.SetUserConsoleCommand("AAA_DmgHud", self.HandleUserCmdRaw);
+			return;
+		}
+		catch (eHh) {}
 	}
+
+	// 2) Aim Down Sight Addon [VScript] (3576501343) / L4D2Lxc_HOOKS:
+	//    Never pollute g_MapScript/g_ModeScript before L4D2Lxc_HOOKS initializes (prevents
+	//    `delete g_ModeScript["UserConsoleCommand"]` delegate crash in L4D2Lxc_HOOKS).
+	local hasLxc = ("L4D2Lxc_HOOKS" in rt && typeof(rt.L4D2Lxc_HOOKS) == "table" && "AddHooks" in rt.L4D2Lxc_HOOKS);
+	if (hasLxc)
+	{
+		try { rt.L4D2Lxc_HOOKS.AddHooks("OTH", "cmd", "AAA_DmgHud", self.HandleUserCmdRaw); } catch (eLxc) {}
+		if (("Initialized" in rt.L4D2Lxc_HOOKS) && rt.L4D2Lxc_HOOKS.Initialized)
+		{
+			return;
+		}
+	}
+
+	// 3) VSLib (LinGe Base 2819659703, LinGe All-in-One 2587952986, Admin System):
+	//    Register cleanly into ::VSLib.EasyLogic.OnUserCommand (prevents UserConsoleCommand recursion).
+	if ("VSLib" in rt && typeof(rt.VSLib) == "table" && "EasyLogic" in rt.VSLib && typeof(rt.VSLib.EasyLogic) == "table" && "OnUserCommand" in rt.VSLib.EasyLogic)
+	{
+		try
+		{
+			rt.VSLib.EasyLogic.OnUserCommand.AAA_DmgHud <- self.HandleUserCmdVslib;
+			return;
+		}
+		catch (eVs) {}
+	}
+
+	// If L4D2Lxc_HOOKS is loaded but still waiting for director_base load #2, stay hands-off
+	if (hasLxc) return;
+
+	// 4) Universal fallback: wrap ONLY the highest-priority scope, detect brute-force overwrites
+	//    by comparing against our stored wrapper ref, and chain cleanly down g_MapScript -> root table
+	//    so amateur mods defining ::UserConsoleCommand are never shadowed or broken.
+	local targetTbl = null;
+	local mapTbl = ("DirectorScript" in rt && typeof(rt.DirectorScript) == "table"
+		&& "MapScript" in rt.DirectorScript && typeof(rt.DirectorScript.MapScript) == "table")
+		? rt.DirectorScript.MapScript
+		: null;
+	if ("g_ModeScript" in rt && typeof(rt.g_ModeScript) == "table") targetTbl = rt.g_ModeScript;
+	else if (mapTbl != null) targetTbl = mapTbl;
+	else targetTbl = rt;
+
+	if (targetTbl.rawin("UserConsoleCommand") && self._ourUccFn != null && targetTbl.rawget("UserConsoleCommand") == self._ourUccFn)
+	{
+		return;
+	}
+	local chainedPrev = (targetTbl.rawin("UserConsoleCommand") && typeof(targetTbl.rawget("UserConsoleCommand")) == "function")
+		? targetTbl.rawget("UserConsoleCommand")
+		: null;
+	if (chainedPrev == self._ourUccFn) chainedPrev = null;
+	local wrapperFn = function(player, arg)
+	{
+		if ("AAA_DmgHud" in getroottable() && ::AAA_DmgHud.HandleUserCmdRaw(player, arg))
+		{
+			return;
+		}
+		if (!("AAA_DmgHud" in getroottable()) || ::AAA_DmgHud._inUccFallback) return;
+		local selfFn = ::AAA_DmgHud._ourUccFn;
+		::AAA_DmgHud._inUccFallback = true;
+		try
+		{
+			if (chainedPrev != null && chainedPrev != selfFn)
+			{
+				chainedPrev.call(this, player, arg);
+			}
+			else
+			{
+				local rtNow = getroottable();
+				local msNow = ("DirectorScript" in rtNow && typeof(rtNow.DirectorScript) == "table"
+					&& "MapScript" in rtNow.DirectorScript && typeof(rtNow.DirectorScript.MapScript) == "table")
+					? rtNow.DirectorScript.MapScript
+					: null;
+				local lowerFn = null;
+				local lowerEnv = this;
+				if (msNow != null && msNow != targetTbl && msNow.rawin("UserConsoleCommand"))
+				{
+					local candMs = msNow.rawget("UserConsoleCommand");
+					if (typeof(candMs) == "function" && candMs != selfFn) { lowerFn = candMs; lowerEnv = msNow; }
+				}
+				if (lowerFn == null && rtNow != targetTbl && rtNow.rawin("UserConsoleCommand"))
+				{
+					local candRt = rtNow.rawget("UserConsoleCommand");
+					if (typeof(candRt) == "function" && candRt != selfFn) { lowerFn = candRt; lowerEnv = rtNow; }
+				}
+				if (lowerFn != null) lowerFn.call(lowerEnv, player, arg);
+			}
+		}
+		catch (ePrev) {}
+		::AAA_DmgHud._inUccFallback = false;
+	};
+	self._ourUccFn = wrapperFn;
+	targetTbl.UserConsoleCommand <- wrapperFn;
 };
 
 ::AAA_DmgHud.OnGameEvent_player_say <- function(params)
@@ -3648,7 +5152,6 @@ else
 		self.EnsureHitmarkerLoaded();
 		self.InstallUserCmdHook();
 		local openLang = self.CFG.menu_lang;
-		self._menuUntil[eid] <- Time() + 30.0;
 		self._menuLang[eid] <- openLang;
 		self.PlayUiSfx(p, "nav");
 		self.OpenPopupPage(p, "main", openLang, 0.0);
@@ -3664,7 +5167,6 @@ else
 			self.CFG.menu_lang = "cn";
 			self.SavePrefsToDisk();
 		}
-		self._menuUntil[eid] <- Time() + 30.0;
 		self._menuLang[eid] <- "cn";
 		self.PlayUiSfx(p, "nav");
 		self.OpenPopupPage(p, "main", "cn", 0.0);
@@ -3680,7 +5182,6 @@ else
 			self.CFG.menu_lang = "en";
 			self.SavePrefsToDisk();
 		}
-		self._menuUntil[eid] <- Time() + 30.0;
 		self._menuLang[eid] <- "en";
 		self.PlayUiSfx(p, "nav");
 		self.OpenPopupPage(p, "main", "en", 0.0);
@@ -3697,11 +5198,6 @@ else
 		local arg = strip(txt.slice(8));
 		if (self.HandleMenuChoice(p, arg, self.CFG.menu_lang)) return;
 	}
-	if ((eid in self._menuUntil) && Time() <= self._menuUntil[eid])
-	{
-		local curLang = (eid in self._menuLang) ? self._menuLang[eid] : "cn";
-		if (self.HandleMenuChoice(p, txt, curLang)) return;
-	}
 
 	if (txt == "!hmvol" || txt == "!hmvol 100" || txt == "!hmvol 75" || txt == "!hmvol 50" || txt == "!hmvol 25" || txt == "!hmvol 0")
 	{
@@ -3710,7 +5206,7 @@ else
 		if (msgV != "")
 		{
 			self.PlayUiSfx(p, self._lastUiSfx);
-			ClientPrint(p, 5, ((self.CFG.menu_lang == "cn") ? "[伤害HUD] " : "[DmgHUD] ") + msgV);
+			ClientPrint(p, 3, format("%c", 4) + ((self.CFG.menu_lang == "cn") ? "[伤害HUD] " : "[DmgHUD] ") + format("%c", 1) + msgV);
 		}
 		return;
 	}
@@ -3720,7 +5216,7 @@ else
 		if (msgU != "")
 		{
 			self.PlayUiSfx(p, self._lastUiSfx);
-			ClientPrint(p, 5, ((self.CFG.menu_lang == "cn") ? "[伤害HUD] " : "[DmgHUD] ") + msgU);
+			ClientPrint(p, 3, format("%c", 4) + ((self.CFG.menu_lang == "cn") ? "[伤害HUD] " : "[DmgHUD] ") + format("%c", 1) + msgU);
 		}
 		return;
 	}
@@ -3736,7 +5232,7 @@ else
 		if (msgUv != "")
 		{
 			self.PlayUiSfx(p, self._lastUiSfx);
-			ClientPrint(p, 5, ((self.CFG.menu_lang == "cn") ? "[伤害HUD] " : "[DmgHUD] ") + msgUv);
+			ClientPrint(p, 3, format("%c", 4) + ((self.CFG.menu_lang == "cn") ? "[伤害HUD] " : "[DmgHUD] ") + format("%c", 1) + msgUv);
 		}
 		return;
 	}
@@ -3747,9 +5243,10 @@ else
 	}
 	else if (txt == "!dmg" || txt == "!dmg status")
 	{
-		ClientPrint(p, 5, format("[DmgHud %s] %s | outline=%s hud=%s(%s:%s@%s) size=%d common=%s hp=%s | 击杀=%d 特感=%d 高危=%d 爆头=%d | 设置菜单:!dh / !dmghud",
+		ClientPrint(p, 5, format("[DmgHud %s] %s | mode=%s outline=%s hud=%s(%s:%s@%s) size=%d common=%s si=%s hp=%s | 击杀=%d 特感=%d 高危=%d 爆头=%d | 设置菜单:!dh / !dmghud",
 			self.VERSION,
 			self.CFG.enabled ? "ON" : "OFF",
+			self.NormalizePopupMode(self.CFG.popup_mode),
 			self.GetStyle(),
 			self.CFG.hud_enabled ? "ON" : "OFF",
 			self.CFG.hud_mode,
@@ -3757,8 +5254,50 @@ else
 			self.CFG.hud_scale,
 			self.CFG.size_bias,
 			self.CFG.show_common_dmg ? "ON" : "OFF",
+			self.CFG.show_si_dmg ? "ON" : "OFF",
 			self.CFG.show_target_hp ? "ON" : "OFF",
 			st.kills, st.siKills, st.hiKills, st.hs));
+	}
+	else if (txt == "!dmg skull" || txt == "!dmg skulls" || txt == "!dmg mode all" || txt == "!dmg mode kill" || txt == "!dmg mode skull" || txt == "!dmg num on" || txt == "!dmg num off" || txt == "!dmg numbers on" || txt == "!dmg numbers off")
+	{
+		local nxtPm = self.NormalizePopupMode(self.CFG.popup_mode);
+		if (txt == "!dmg mode all" || txt == "!dmg num on" || txt == "!dmg numbers on") nxtPm = "all";
+		else if (txt == "!dmg mode kill") nxtPm = "kill";
+		else if (txt == "!dmg mode skull" || txt == "!dmg num off" || txt == "!dmg numbers off") nxtPm = "skull";
+		else nxtPm = (nxtPm == "skull") ? "all" : "skull";
+		self.CFG.popup_mode = nxtPm;
+		self.SavePrefsToDisk();
+		ClientPrint(p, 5, format("[DmgHud] 3D 飘字内容 -> %s (%s，已永久保存)",
+			self.GetPopupModeLabel(nxtPm, "cn"),
+			self.GetPopupModeLabel(nxtPm, "en")));
+	}
+	else if (txt == "!dmg common" || txt == "!dmg common on" || txt == "!dmg common off")
+	{
+		if (txt == "!dmg common on") self.CFG.show_common_dmg = true;
+		else if (txt == "!dmg common off") self.CFG.show_common_dmg = false;
+		else self.CFG.show_common_dmg = !self.CFG.show_common_dmg;
+		self.SavePrefsToDisk();
+		ClientPrint(p, 5, format("[DmgHud] 普通感染者 3D 飘字 -> %s | 当前目标: %s (已永久保存)",
+			self.CFG.show_common_dmg ? "开 (ON)" : "关 (OFF)",
+			self.GetDmgTargetLabel(self.CFG.menu_lang)));
+	}
+	else if (txt == "!dmg si" || txt == "!dmg si on" || txt == "!dmg si off" || txt == "!dmg special" || txt == "!dmg special on" || txt == "!dmg special off")
+	{
+		if (txt.find(" on") != null) self.CFG.show_si_dmg = true;
+		else if (txt.find(" off") != null) self.CFG.show_si_dmg = false;
+		else self.CFG.show_si_dmg = !self.CFG.show_si_dmg;
+		self.SavePrefsToDisk();
+		ClientPrint(p, 5, format("[DmgHud] 特感/Boss 3D 飘字 -> %s | 当前目标: %s (已永久保存)",
+			self.CFG.show_si_dmg ? "开 (ON)" : "关 (OFF)",
+			self.GetDmgTargetLabel(self.CFG.menu_lang)));
+	}
+	else if (txt == "!dmg target all" || txt == "!dmg target si" || txt == "!dmg target common")
+	{
+		if (txt == "!dmg target all") { self.CFG.show_common_dmg = true; self.CFG.show_si_dmg = true; }
+		else if (txt == "!dmg target si") { self.CFG.show_common_dmg = false; self.CFG.show_si_dmg = true; }
+		else { self.CFG.show_common_dmg = true; self.CFG.show_si_dmg = false; }
+		self.SavePrefsToDisk();
+		ClientPrint(p, 5, "[DmgHud] 飘字目标 -> " + self.GetDmgTargetLabel(self.CFG.menu_lang) + " (已永久保存)");
 	}
 	else if (txt == "!dmg off")
 	{
@@ -3770,7 +5309,7 @@ else
 		}
 		self._activePopups = [];
 		self.SavePrefsToDisk();
-		ClientPrint(p, 5, "[DmgHud] 已关闭 3D 伤害与击杀飘字 (已永久保存)");
+		ClientPrint(p, 5, "[DmgHud] 已关闭 3D 伤害飘字 (底部计数栏仍正常计分，已永久保存)");
 	}
 	else if (txt == "!dmg on")
 	{
@@ -3794,16 +5333,26 @@ else
 	else if (txt == "!dmg hud on" || txt == "!dmg center on")
 	{
 		self.CFG.hud_enabled = true;
+		self._autoYieldHud = false;
+		self._userForcedHud = true;
+		if (self._extHasKillConflict) self.CFG.hud_force = true;
 		self.UpdateScriptedHud(true);
 		self.SavePrefsToDisk();
-		ClientPrint(p, 5, "[DmgHud] 已开启常驻计数 HUD (" + self.FormatCounterText(st) + ")");
+		ClientPrint(p, 5, self._extHasKillConflict
+			? ("[DmgHud] 已开启常驻计数 HUD (已覆盖外部 HUD 并永久保存，输入 !dmg hud off 或 !dh 7 关闭即可切回 | " + self.FormatCounterText(st) + ")")
+			: ("[DmgHud] 已开启常驻计数 HUD (" + self.FormatCounterText(st) + ")"));
 	}
 	else if (txt == "!dmg hud off" || txt == "!dmg center off")
 	{
 		self.CFG.hud_enabled = false;
+		self._autoYieldHud = false;
+		self._userForcedHud = false;
+		self.CFG.hud_force = false;
 		self.UpdateScriptedHud(true);
 		self.SavePrefsToDisk();
-		ClientPrint(p, 5, "[DmgHud] 已关闭常驻计数 HUD (已永久保存)");
+		ClientPrint(p, 5, self._extHasKillConflict
+			? "[DmgHud] 已关闭常驻计数 HUD (已自动切回外部 HUD，已永久保存)"
+			: "[DmgHud] 已关闭常驻计数 HUD (已永久保存)");
 	}
 	else if (txt == "!dmg hudmode kills" || txt == "!dmg hudmode hs" || txt == "!dmg hudmode head" || txt == "!dmg hudmode si" || txt == "!dmg hudmode special")
 	{
@@ -3857,15 +5406,16 @@ else
 		self.UpdateScriptedHud(true);
 		local chAfter = self.ReadChallengeFlag(gr);
 		local slots = self.GetHudSlotIds();
-		local f02 = self.ReadHudPropInt(gr, "m_iScriptedHUDFlags", slots[0]);
-		local f07 = self.ReadHudPropInt(gr, "m_iScriptedHUDFlags", slots[5]);
-		local f11 = self.ReadHudPropInt(gr, "m_iScriptedHUDFlags", slots[9]);
-		local f14 = self.ReadHudPropInt(gr, "m_iScriptedHUDFlags", slots[12]);
+		local slotHm = self.ResolveHudConst("HUD_SCORE_1", 11);
+		local f01 = self.ReadHudPropInt(gr, "m_iScriptedHUDFlags", slots[0]);
+		local f06 = self.ReadHudPropInt(gr, "m_iScriptedHUDFlags", slots[5]);
+		local f10 = self.ReadHudPropInt(gr, "m_iScriptedHUDFlags", slots[9]);
+		local fHm = self.ReadHudPropInt(gr, "m_iScriptedHUDFlags", slotHm);
 		local cvStr = "?";
 		local cv2Str = "?";
 		try { cvStr = Convars.GetClientConvarValue("cl_ideal_spec_mode", p.GetEntityIndex()); } catch (e5) {}
 		try { cv2Str = format("%.6f", Convars.GetFloat("dsp_player")); } catch (e6) {}
-		ClientPrint(p, 5, format("[DmgHudChk %s %s] fn=%d/%d ch=%d->%d intro=%d primed=%d ci=%d si=%d hi=%d cmds=%d cv='%s/%s' s02=0x%X s07=0x%X s11=0x%X s14=0x%X err='%s'",
+		ClientPrint(p, 5, format("[DmgHudChk %s %s] fn=%d/%d ch=%d->%d intro=%d primed=%d ci=%d si=%d hi=%d cmds=%d cv='%s/%s' s01=0x%X s06=0x%X s10=0x%X s11=0x%X ext=%d/%d yld=%d cfl=%d err='%s'",
 			self.VERSION,
 			self.CFG.hud_scale,
 			("HUDSetLayout" in rt) ? 1 : 0,
@@ -3874,7 +5424,7 @@ else
 			self._hudSuppressed ? 1 : 0,
 			self._hudPrimed ? 1 : 0,
 			self._cmdLastCi, self._cmdLastSi, self._cmdLastHi, self._cmdSentCount, cvStr, cv2Str,
-			f02, f07, f11, f14,
+			f01, f06, f10, fHm, self._extHudFields.len(), self._extHudPlace.len(), self._autoYieldHud ? 1 : 0, self._hudConflictSlot,
 			(self._hudErr != "" ? self._hudErr : prevErr)));
 	}
 	else if (txt == "!dmg size s")
@@ -3940,10 +5490,10 @@ else
 ::AAA_DmgHud.EnsureHitmarkerLoaded();
 ::AAA_DmgHud.HydrateConnectedPlayers();
 ::AAA_DmgHud.EnsureHooks();
-::AAA_DmgHud.InstallUserCmdHook();
+::AAA_DmgHud.EnsureHudProxyHook();
 ::AAA_DmgHud.EnsureThinker();
-::AAA_DmgHud.UpdateScriptedHud(true);
 ::AAA_DmgHud.EnsureHudGuard();
-::AAA_DmgHud.ScheduleCode("::AAA_DmgHud.InitCampaignFromSave(); ::AAA_DmgHud.EnsureHitmarkerLoaded(); ::AAA_DmgHud.HydrateConnectedPlayers(); ::AAA_DmgHud.EnsureHooks(); ::AAA_DmgHud.InstallUserCmdHook(); ::AAA_DmgHud.EnsureThinker(); ::AAA_DmgHud.EnsureWarmPool(16, 6); ::AAA_DmgHud.UpdateScriptedHud(true); ::AAA_DmgHud.EnsureHudGuard();", 0.35);
-::AAA_DmgHud.ScheduleCode("::AAA_DmgHud.InstallUserCmdHook(); ::AAA_DmgHud.UpdateScriptedHud(true);", 1.50);
+::AAA_DmgHud.ScheduleCode("::AAA_DmgHud.InitCampaignFromSave(); ::AAA_DmgHud.EnsureHitmarkerLoaded(); ::AAA_DmgHud.HydrateConnectedPlayers(); ::AAA_DmgHud.EnsureHooks(); ::AAA_DmgHud.EnsureThinker(); ::AAA_DmgHud.EnsureWarmPool(16, 6); ::AAA_DmgHud.UpdateScriptedHud(true); ::AAA_DmgHud.EnsureHudGuard();", 0.35);
+::AAA_DmgHud.ScheduleCode("::AAA_DmgHud.InstallUserCmdHook();", 0.50);
+::AAA_DmgHud.ScheduleCode("::AAA_DmgHud.InstallUserCmdHook(); ::AAA_DmgHud.UpdateScriptedHud(true);", 1.60);
 printl("[AAA_DmgHud] Ready " + ::AAA_DmgHud.VERSION + " (120Hz 3D Sprite + 120Hz GPU Triple-Skull HUD)");

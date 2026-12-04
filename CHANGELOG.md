@@ -4,7 +4,101 @@ Steam Workshop ID: `3849650006` (`https://steamcommunity.com/sharedfiles/filedet
 
 ---
 
-## v0.0.3 (2026-12-03) — 零回声音频修复 + 双音效 4 档调音量 + 准星黑底与字形修复 / Zero Audio Echo Fix + 4-Tier Audio Volume + HUD & Font Fixes
+## v0.0.4 (2026-12-04) — 体积瘦身 73.5%（DXT5 压缩）+ 多人联机同步 + ADS/LinGe/Admin 深度兼容 + 4 大模块菜单 + 间接道具击杀归属 / 73.5% Smaller VPK (DXT5) + Co-op Sync + Deep Mod Compat + 4-Pillar Menu + Unified Indirect Attribution
+
+### 更新内容（中文）
+
+#### 贴图与体积优化
+- **全包 107 张 VTF 贴图升级为 Alpha² 加权双模式 BC3/DXT5 压缩，主包体积暴降 73.5%**：
+  - 主包体积由 `39.38 MB`（`37.55 MiB`）大幅缩小至 **`10.44 MB`（`9.96 MiB`，缩小 3.77 倍）**，显存占用同步降至原来的 1/4。
+  - **100% 保留原有 `256×256` / `128×128` / `64×64` 分辨率与完整 120Hz 帧数（一帧未删）**；编码器采用 Alpha² 加权最小二乘端点拟合、双模式 Alpha 块择优（透明像素保证绝对 `0` Alpha）、剔除 Lanczos 弱噪点及透明边缘可见均值防黑边处理，实机明/暗场景下边缘锐利度肉眼与原版无压缩 `BGRA8888` 几乎无异。
+
+#### 多人本地联机修复
+- **修复多人本地开黑时队友底部三色骷髅计数栏停在 `0 / 0 / 0` 不同步的问题**：
+  - 将 `SyncHudConVars` 与 `RestorePacked2IfDrifted` 从仅发给房主 (`host`) 升级为同步推送给全部真人幸存者（同时继续保护房主在原版水下/爆炸 `dsp_player >= 1` 期间的音频状态）；
+  - 单人模式仍严格显示个人击杀数；多人本地联机下底部计数栏聚合全队真人击杀总数，使所有队友共享的 `HudScriptedMode` 位数与居中排版 100% 对齐无前导 `0` 错位（`!kills`、过关结算与战役结算仍按每位玩家单独统计）；
+  - 修复中途加入/重生的真人队友触发 `player_spawn` 时将房主计数栏临时覆盖为 `0` 的隐患，并使「清零本局击杀计数」正确同步清空全部真人玩家统计。
+- **修复多人本地开黑时准星打击反馈与音效的跨玩家串扰与残余小数位问题**：
+  - 将 `aaa_hitmarker.nut` 中的同帧触发队列（`QueueTrigger` / `FlushTick`）、视觉优先级冷却、三阶音效冷却、燃烧跳字冷却、`name2` 计数器与 `0.85s` 小数清零定时（`CheckClearDecimal`）全部重构为**按玩家实体索引完全隔离的状态表 `_pState[entIdx]`**；
+  - 彻底杜绝多名真人玩家在同一服务器 Tick 内同时命中目标时互相覆盖/吞掉准星 X 或音效的问题；`!hmtest`、开局预初始化及关闭 `!hm` 均正确作用于对应真人玩家客户端。
+
+#### VScript 兼容修复（ADS 机瞄 / LinGe 基础库与整合版 / Left 4 Lib / VSLib）
+- **彻底修复与 `Aim Down Sight Addon [VScript]` (`3576501343`) 的隐性冲突（不标红但机瞄失效）**：
+  - 移除主包多余的 `scripts/vscripts/scriptedmode_addon.nut` 入口（仅保留标准 `director_base_addon.nut`），并将 `UserConsoleCommand` 挂载延后至框架初始化之后；避免提前污染 `g_MapScript.UserConsoleCommand` 触发 `L4D2Lxc_HOOKS` 委托链 `delete g_ModeScript["UserConsoleCommand"]` 运行时异常导致 ADS 监听失效。
+- **彻底修复与 `LinGe VScripts Base 基础库` (`2819659703`) 及 `LinGe 整合版` (`2587952986`) 的 `VSLib` 冲突，并实现抗覆写通用指令链**：
+  - `InstallUserCmdHook()` 全面升级为原生框架直连（按 `HooksHub` (Left 4 Lib) → `L4D2Lxc_HOOKS` (ADS) → `VSLib.EasyLogic.OnUserCommand` (LinGe / Admin System) 优先级自动注册）；
+  - 纯原版及未知野生 Mod 兜底升级为**函数引用自愈 + 全作用域链式转发**（`g_ModeScript → g_MapScript → getroottable()` 零遮蔽 + 防重入保护），即便遇到后加载暴力覆写 `UserConsoleCommand` 或直接挂根表的野生脚本 Mod，双方依然互不破坏。
+- **零耦合通用 `HUDPlace` 坐标记忆代理 + 多槽外部 HUD 智能自动礼让（通杀全工坊同类 HUD，免玩家手动排错）**：
+  - 将准星打击反馈 X 迁至 **`Slot 11`（`HUD_SCORE_1`，`Elem11`）**，同时保持最热门的 **`Slot 0`（`HUD_LEFT_TOP`，`Elem00`）** 100% 原版无修改（单槽速度表/计时器免冲突），底部三色骷髅计数栏使用 `Slot 1..10, 12..14`；
+  - 移除 `hudscriptedmode.res` 中 `Elem01Data..Elem14Data` 的全透明 `fgcolor_override "0 0 0 0"` 覆写（恢复原版可读文本色，任何携带 `HUD_FLAG_NOBG` 的第三方文本 HUD 均可清晰显示原版白字并自动隐藏图像层）；
+  - 新增通用 **`HUDPlace` 坐标记忆代理** 与 **`HUDSetLayout` 协作合并代理**（零特定 Mod 硬编码）：自动缓存任意第三方脚本 HUD 的实时字段与屏幕坐标，一旦检测到其他脚本 HUD（如 LinGe 排行榜、官方突变计时器或任意野生计分板）正在使用底部计数槽位，**自动临时隐藏本 Mod 底部三色计数栏并原样还原对方位置与数据**（`!dh` 菜单明确显示 `让位 / Yield` 且玩家出生后给出彩色提示；若对方 HUD 关闭则自动恢复本 Mod 计数栏；一旦玩家主动输入 `!dh 7` / 弹窗开启覆盖，自动持久化 `hud_force=1` 永久记住玩家优先偏好，换图重启不再被顶回），同时完整保留本 Mod 的 **3D 伤害飘字 + 血环 + 120Hz 准星命中 X + 打击音效**；
+  - 彻底根治无过场动画地图（如 TUMTaRA 测试图）与**反复快速来回开关**时的残影/缺图标/错位 Bug（逆向 `client.dll` `CHudScriptedMode` 实证根治）：`client.dll` 中 `HUD_FLAG_NOBG (0x40)` 仅在两处生效（跳过 `ElemXXIm` 的显隐与增量位移动画，导致 `ElemXXData` 与 `ElemXXIm` 永久脱节），而原版 `cl_ideal_spec_mode` 默认值恰为 `5`（区间 `[4.0, 6.0]`，天然与本 Mod 激活区 `[4.0000, 4.9999]` 分离）。据此采用**无状态零 `NOBG` + GPU 透明空白帧**架构：为 4 张计数 VTF 贴图末尾各追加 1 帧全透明空白帧（总增量仅 `+52 KB`），材质代理在 `cl_ideal_spec_mode >= 5.0`（关闭/礼让/开局默认）时由 GPU 瞬切全透明帧；同时 VScript 自动剥离己方 13 槽（`1..10, 12..14`）上的 `HUD_FLAG_NOBG` 位（`Slot 0` 保持原版不动），令引擎在任何时候都 100% 锁步移动/缩放 `ElemXXData` 与 `ElemXXIm`——彻底无需多帧定时冲洗，支持 **`0.00s` 瞬时无限次连点互顶切换**，数学上杜绝错位、负宽消失与双层残影；手动覆盖冲突多槽 HUD 时一并隐藏/还原其 `Slot 0` 标题（不干扰非冲突单槽速度表/计时器），且仅清理己方槽位 `m_szScriptedHUDStringSet`，不再误触全局 `m_iScriptedHUDTimerMode`。
+
+#### 新增功能、菜单重构与细节修复
+- **重构可选弹窗菜单（`Custom Settings Menu v0.0.4`）为「按功能模块直觉分区」+ 引擎原生开/关状态色**：
+  - 将原本分散在「功能开关 / 外观」多层的选项整合为 **4 大模块直觉入口**（首页实时展示 `1. 3D 伤害飘字 [开/关]`、`2. 底部击杀计数栏 [开/关]`、`3. 准星打击与音效 [开/关]`、`4. 通用设置 / Language`，严守 `1–5` 键且 `5` 永远为返回/关闭，所有高频选项 **2 步直达**）；
+  - 利用 `CHudMenu` 原生 `"Labels" "0"` + `>>` / `//` 分色机制（**0 `ClientScheme.res` 改动、0 HUD 冲突**），全菜单统一纯白色排版：**`[● 开]` / 音量 > 0% 为纯亮白**，**`[○ 关]` / 0% 静音为灰色**（搭配实心/空心圆点双重标识，按数字键随时可点）；
+  - 聊天栏设置菜单（`!dh`）同步重构为 **6 行左分栏彩色速查表**（`飘字 |` / `外观 |` / `计数 |` / `打击 |` / `系统 |` 严格顺序编号 `1~14` + `0` + `!dh reset`，原生亮绿 `开` / 橙黄 `关`），并取消旧版 30 秒裸数字拦截（杜绝开黑聊天扣 `1` 误触），直接输 `!dh 编号` 或语义短词（如 `!dh skull` / `!dh reset`）随时切换。
+- **恢复并增强「普通感染者 vs 特感/Boss」3D 飘字独立开关**（回应 Steam 玩家 `糯米饭团` 反馈）：
+  - 在 **`1. 3D 伤害飘字 → 3. 生效目标`** 提供 `[全部 / 仅特感/Boss / 仅普通感染者]`（支持中/英文与永久存盘，聊天指令 `!dh 3` / `!dh target`）；
+  - 支持聊天指令：`!dmg common`（切换，或 `!dmg common on|off`）、`!dmg si`（切换，或 `!dmg si on|off`）、`!dmg target all|si|common`；隐藏对应目标 3D 飘字时仍正常计入底部三色计数栏与 `!kills` 战绩统计。
+- **新增「3D 飘字内容模式：伤害+骷髅 / 仅击杀+1 / 纯骷髅」**（回应 Steam 玩家 `努估誰悠鳥` 反馈）：
+  - 在 **`1. 3D 伤害飘字 → 2. 显示内容`** 提供 `[伤害+骷髅 / 仅击杀+1 / 纯骷髅]`（聊天指令 `!dh 2` / `!dh skull`，支持中/英文与永久存盘）；
+  - 切换为 **`纯骷髅` (`skull`)** 时完全隐藏所有伤害数字与 `+1` 连杀数字，仅在击杀目标正上方弹出对应颜色的 3D 骷髅图标（绿普感 / 黄特感 / 粉 Boss），且每个击杀独立漂浮不互顶；切换为 **`仅击杀+1` (`kill`)** 时隐藏伤害数字、仅居中保留彩色连杀计数；
+  - 新增快捷聊天指令：`!dmg skull`（一键切换纯骷髅与默认）、`!dmg mode all|kill|skull`、`!dmg num on|off`。
+- **修复关闭「3D 伤害飘字」时底部三色计数栏停止计数的问题**：
+  - 将击杀事件、伤害累计与爆头统计从 3D 飘字总开关 `CFG.enabled` 中解耦：玩家关闭 3D 飘字后（零 3D 精灵实体开销），**底部三色骷髅计数栏、`!kills` 战绩与过关/通关结算依然实时准确计数**。
+- **全面升级间接伤害与击杀归因引擎（燃烧瓶 / 土制炸弹 / 榴弹 / 煤气罐 / 氧气瓶 / 红色油桶 / 烟花箱 / 场景大油桶 / 连锁引爆）**：
+  - 经 `server.dll`（`Witch::Event_Killed`、`Infected::Event_Killed`、`entity_killed`、`break_prop`）实证：火焰持续灼烧（`CEntityFlame`）、爆炸道具（`propanecanister` / `oxygentank` / `gascan` / `fireworkcrate` / `prop_fuel_barrel`）及连锁引爆在击杀普感、特感、Witch 与 Tank 时，原生事件的 `attacker / userid` 常为 `0` 或 `-1`，此前存在漏计与漏弹飘字/反馈的判定疏漏；
+  - 新增统一间接归因管线：联动监听 `break_prop` / `break_breakable` / `entity_killed` / `molotov_thrown` / `weapon_fire`（仅过滤投掷物与榴弹）/ `hegrenade_detonate`（含精确爆点坐标 `x/y/z` 与 `prop_fuel_barrel`/`molotov_projectile` 火源绑定）/ `witch_harasser_set`，结合 `m_hThrower`、`m_hAttacker`、`m_hBreaker`、`m_hPhysicsAttacker`、`m_hOwnerEntity`、`m_hEffectEntity` 等 10 项实体属主链、目标历史伤害缓存（65 秒覆盖 Tank 灼烧全程）与爆炸/火焰时空匹配（支持多级连锁引爆继承，且严格识别并拒抢 Bot 击杀，零重复计数）；
+  - 完整补齐所有手雷与爆炸/燃烧道具造成的普感/特感/Boss 底部三色计数、3D 伤害与击杀骷髅、`!kills` 战绩统计及准星打击/Boss 击杀反馈。
+
+### Changes (English)
+
+#### Texture & Package Size Optimization
+- **Upgraded all 107 VTF textures to custom Alpha²-weighted dual-mode BC3/DXT5 compression, cutting main VPK size by 73.5%**:
+  - Main VPK shrank from `39.38 MB` (`37.55 MiB`) down to **`10.44 MB` (`9.96 MiB`, 3.77× smaller)**, cutting GPU VRAM footprint by 75%.
+  - **100% preserves native `256×256` / `128×128` / `64×64` resolutions and full 120Hz frame counts (zero frames dropped)** with alpha²-weighted least-squares endpoint fitting, dual-mode BC4 alpha selection (exact `0` transparency), and visible-mean transparent edge padding so edges remain visually indistinguishable from uncompressed `BGRA8888`.
+
+#### Local Co-op Multiplayer Fixes
+- **Fixed remote human teammates' bottom triple-skull Kill HUD staying stuck at `0 / 0 / 0` in local co-op**:
+  - Updated `SyncHudConVars` and `RestorePacked2IfDrifted` to sync `cl_ideal_spec_mode` and fractional `dsp_player` across all human survivors (while still respecting vanilla underwater/explosion DSP `>= 1` on the host).
+  - Singleplayer continues showing personal kills 1:1; local co-op displays the aligned combined human squad total across the shared `HudScriptedMode` layout (zero leading-zero digit mismatch, while `!kills`, chapter stats, and campaign stats remain tracked individually per player).
+  - Fixed late-joining / respawning human teammates temporarily resetting the host's HUD display to `0` on `player_spawn`, and ensured `Reset Match Stats` clears all human players' match counters cleanly.
+- **Isolated per-player hitmarker queues, cooldowns, and `name2` decimal cleanup in local co-op**:
+  - Refactored `aaa_hitmarker.nut` (`QueueTrigger`, `FlushTick`, `Dispatch`, `AllowHurtEvent`, and `CheckClearDecimal`) to store per-player state keyed by entity index (`_pState[entIdx]`), preventing simultaneous same-tick hits from multiple human players from overwriting or throttling each other, and ensuring every teammate's `name2` decimal resets cleanly after `0.85s` (`!hmtest`, startup priming, and `!hm` disable now target all human clients cleanly).
+
+#### VScript Compatibility Fixes (ADS / LinGe Base & All-in-One / Left 4 Lib / VSLib)
+- **Fixed silent runtime conflict with `Aim Down Sight Addon [VScript]` (`3576501343`)**:
+  - Removed the redundant `scripts/vscripts/scriptedmode_addon.nut` entrypoint (loading strictly via `director_base_addon.nut`) and deferred `UserConsoleCommand` hook registration until after external frameworks finish initializing, eliminating the delegate `delete g_ModeScript["UserConsoleCommand"]` crash in `L4D2Lxc_HOOKS`.
+- **Fixed `VSLib` compatibility (`LinGe Base 2819659703`, `LinGe All-in-One 2587952986`, `Admin System 214630948`) & hardened universal `UserConsoleCommand` chaining**:
+  - Upgraded `InstallUserCmdHook()` with native hub integration (`HooksHub` -> `L4D2Lxc_HOOKS` -> `VSLib.EasyLogic.OnUserCommand`), plus a self-healing fallback that detects brute-force overwrites by wrapper reference and chains cleanly down `g_ModeScript -> g_MapScript -> getroottable()` with re-entrancy protection.
+- **Zero-coupling generic `HUDPlace` recorder proxy + automatic Smart Auto-Yield for external ScriptedMode HUDs**:
+  - Moved Crosshair Hitmarker X to **`Slot 11` (`HUD_SCORE_1` / `Elem11`)**, keeping **`Slot 0` (`HUD_LEFT_TOP` / `Elem00`)** 100% untouched vanilla (for single-box speedometers/timers) and placing the 13-slot Kill HUD on `Slots 1..10, 12..14`.
+  - Removed alpha-0 `"fgcolor_override" "0 0 0 0"` from `Elem01Data..Elem14Data` in `hudscriptedmode.res` so external text HUDs (`HUD_FLAG_NOBG`) render crisp vanilla white text while our empty-string image slots stay clean.
+  - Added a generic **`HUDPlace` coordinate recorder proxy** alongside **`HUDSetLayout`** (zero mod-specific hardcoding): when any external ScriptedMode HUD (LinGe leaderboard, Valve Mutation timer, or any custom scoreboard) actively uses our Kill HUD slots, our Bottom Kill HUD automatically yields (displaying `Yield` in `!dh` with a deferred chat notice after spawn) and replays the external mod's exact `HUDPlace` coordinates while keeping **3D Damage + HP Ring + 120Hz Hitmarker X (Slot 11) + SFX** active out-of-the-box — and automatically restores itself if the external HUD turns off, or permanently persists `hud_force=1` across restarts once the player explicitly toggles our Kill HUD ON via `!dh 7` or the popup menu.
+  - Permanently eliminated ghost-image, missing-icon, and vertical/horizontal coordinate-drift bugs on no-intro maps and **rapid repeated ON/OFF mutual HUD swapping** (verified via `client.dll` `CHudScriptedMode` disassembly): `HUD_FLAG_NOBG (0x40)` is checked in exactly two instructions (`SetElemVisible` and `OffsetElemPos`), causing permanent `ElemXXData` vs `ElemXXIm` desync whenever external `NOBG` text HUDs move/resize slots; meanwhile vanilla `cl_ideal_spec_mode` natively defaults to `5` (`[4.0, 6.0]`), cleanly outside our active `[4.0000, 4.9999]` range. Replaced multi-tick flush timers with a **stateless Zero-NOBG + GPU Blank-Frame** design: appended 1 fully transparent RGBA(0,0,0,0) frame to each of the 4 Kill HUD VTFs (`+52 KB` total) selected by the VMT proxy whenever `cl_ideal_spec_mode >= 5.0` (OFF / auto-yielded / fresh load), and stripped `HUD_FLAG_NOBG` on our 13 slots (`1..10, 12..14`, leaving untouched vanilla `Slot 0` intact). Both `ElemXXData` and `ElemXXIm` now move and resize in permanent 100% lockstep with instant `0.00s` switching and zero possibility of coordinate drift, negative width, or ghost overlays; `Slot 0` headers are cleanly hidden/restored only when swapping over conflicting multi-slot HUDs without touching standalone `Slot 0` speedometers/timers or global `HUDManageTimers`.
+
+#### New Features, Menu Redesign & Fixes
+- **Redesigned `Custom Settings Menu v0.0.4` into a feature-first 4-pillar menu with native ON/OFF state colors**:
+  - Reorganized settings around the 3 core modules + System (`1. 3D Damage [ON/OFF]`, `2. Bottom Kill HUD [ON/OFF]`, `3. Hitmarker & SFX [ON/OFF]`, `4. System / Language`), preserving strict `1–5` keys (`5` always = Back/Close) and reaching every common option in 2 keypresses.
+  - Uses native `CHudMenu` `"Labels" "0"` color prefixes (`>>` crisp uniform white across the menu & `[● ON]` vs `//` grey `[○ OFF / 0%]`) with **zero `ClientScheme.res` conflict**.
+  - Rebuilt the chat settings menu (`!dh`) into a clean **6-line color-coded sidebar layout** (`3D | Look | HUD | Hit | Sys`, sequential `!dh 1`–`14`, `!dh 0`, `!dh reset`, plus aliases like `!dh skull`) and removed the 30-second bare-number chat interceptor so co-op chat numbers never trigger unintended toggles.
+- **Restored & expanded separate floating damage filters for Common Infected vs Special Infected / Bosses**:
+  - Available under **`1. 3D Damage → 3. Targets`** (`[All / SI/Boss Only / Common Only]`, chat `!dh 3` / `!dh target`, persisted to disk) and chat commands `!dmg common` (`on|off`), `!dmg si` (`on|off`), `!dmg target all|si|common`; kill counters and `!kills` remain tracked regardless of filter.
+- **Added 3D Floating Content Mode (`Dmg+Skulls` / `Kill +1` / `Skulls Only`)**:
+  - Available under **`1. 3D Damage → 2. Content`** (`[Dmg+Skulls / Kill +1 / Skulls Only]`, chat `!dh 2` / `!dh skull`, persisted to disk).
+  - **`Skulls Only` (`skull`)** hides all damage numbers and `+N` combo digits, floating pure color-coded 3D skulls (Green Common / Yellow SI / Pink Boss) centered directly above each kill; **`Kill +1` (`kill`)** hides damage numbers while keeping centered rolling kill combos.
+  - Added chat commands `!dmg skull` (toggle `Skulls Only` <-> default), `!dmg mode all|kill|skull`, and `!dmg num on|off`.
+- **Decoupled kill tracking & Bottom Kill HUD from the 3D Damage toggle**:
+  - Turning OFF `3D Damage` (`CFG.enabled = false`) now stops only 3D sprite spawning while keeping the **Bottom Kill HUD**, `!kills`, and chapter/campaign summaries counting accurately in real time.
+- **Upgraded universal indirect kill & damage attribution (Molotov / Pipe Bomb / Grenade Launcher / Propane Tank / Oxygen Tank / Gas Can / Firework Crate / Fuel Barrel / Chain Explosions)**:
+  - Verified in `server.dll` (`Witch::Event_Killed`, `Infected::Event_Killed`, `entity_killed`, `break_prop`) that post-pool `CEntityFlame` burn deaths, explosive world props, and chain-reaction detonations frequently emit `attacker = 0 / -1`.
+  - Built a unified attribution pipeline combining `break_prop` / `break_breakable` / `entity_killed` / `molotov_thrown` / `weapon_fire` (throwables & GL only) / `hegrenade_detonate` (with exact `(x, y, z)` detonation coordinates & `prop_fuel_barrel`/`molotov_projectile` fire binding) / `witch_harasser_set`, 10 real entity-owner NetProps (`m_hThrower`, `m_hAttacker`, `m_hBreaker`, `m_hPhysicsAttacker`, `m_hOwnerEntity`, `m_hEffectEntity`, etc.), per-target damage history (65s window covering Tank burn duration), and blast/fire proximity matching with chain-explosion inheritance, strict Survivor Bot kill-steal rejection, and 5s cross-event deduplication—restoring Kill HUD counts, 3D popups, `!kills` stats, and hitmarkers across all grenades and explosive/incendiary props.
+
+---
+
+## v0.0.3 (2026-12-03) — 零回声音频修复 + 双音效 5 档无损调音量 + 燃烧 Tank 爆头污染修复 / Zero Audio Echo Fix + 5-Tier Lossless Volume + Burning Tank Fix
 
 ### 更新内容（中文）
 

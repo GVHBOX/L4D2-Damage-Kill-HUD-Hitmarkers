@@ -41,23 +41,26 @@ def make_standalone_loader_entries(
     label: str,
     *,
     mode_modules: str | Sequence[str] | None = None,
+    include_scriptedmode: bool = True,
 ) -> dict[str, bytes]:
-    """Generate standalone `director_base_addon.nut` and `scriptedmode_addon.nut` entrypoints."""
+    """Generate standalone `director_base_addon.nut` (and optionally `scriptedmode_addon.nut`)."""
     safe_label = re.sub(r"[^A-Za-z0-9_]", "", label) or "WorkshopMod"
     dir_mods = _normalize_modules(module_names)
-    m_mods = _normalize_modules(mode_modules) if mode_modules is not None else dir_mods
-    return {
+    entries: dict[str, bytes] = {
         "scripts/vscripts/director_base_addon.nut": _build_loader_nut(
             f"Standalone Steam Workshop entrypoint ({safe_label})",
             f"{safe_label}/Director",
             dir_mods,
         ),
-        "scripts/vscripts/scriptedmode_addon.nut": _build_loader_nut(
+    }
+    if include_scriptedmode:
+        m_mods = _normalize_modules(mode_modules) if mode_modules is not None else dir_mods
+        entries["scripts/vscripts/scriptedmode_addon.nut"] = _build_loader_nut(
             f"Standalone Steam Workshop scriptedmode entrypoint ({safe_label})",
             f"{safe_label}/Mode",
             m_mods,
-        ),
-    }
+        )
+    return entries
 
 
 def check_squirrel_syntax_basic(source_text: str, *, allow_backslash: bool = False) -> None:

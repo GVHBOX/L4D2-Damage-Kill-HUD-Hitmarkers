@@ -33,6 +33,11 @@ from PIL import Image, ImageDraw, ImageFont
 from scipy.signal import butter, filtfilt
 
 MODULE_DIR = Path(__file__).resolve().parent
+_SHARED_DIR = MODULE_DIR.parent / "shared"
+if _SHARED_DIR.is_dir() and str(_SHARED_DIR) not in sys.path:
+    sys.path.insert(0, str(_SHARED_DIR))
+
+from vtf_dxt5 import encode_vtf_dxt5  # noqa: E402
 
 VERSION_NUM = "0.5.0"
 VERSION_TAG = f"v{VERSION_NUM}"
@@ -653,20 +658,37 @@ def build_hud_anim_vmt(
     role: str,
     fps: int,
     max_off: float,
+    blank_frame: int,
     divisor: int | None = None,
 ) -> bytes:
-    """Generate 120Hz `UnlitGeneric` animated VMT unpacking `ci` (`cl_ideal_spec_mode`) or `(hi, si)` (`dsp_player`)."""
+    """Generate 120Hz `UnlitGeneric` animated VMT unpacking `ci` (`cl_ideal_spec_mode`) or `(hi, si)` (`dsp_player`).
+
+    Visibility gate: `cl_ideal_spec_mode` defaults to `5` in vanilla L4D2 (bounds `[4.0, 6.0]`).
+    When our Kill HUD is active, we drive `cl_ideal_spec_mode` in `[4.0000, 4.9999]`; when OFF,
+    auto-yielded, or uninitialized (`5.0`), `$vis_cv > 4.99995` switches `$frame` to `$blank_frame`
+    (100% transparent RGBA 0,0,0,0). This lets VScript strip `HUD_FLAG_NOBG (0x40)` on slots
+    `1..10, 12..14` so Valve `CHudScriptedMode::OffsetElemPos` ALWAYS moves `ElemXXData` and
+    `ElemXXIm` in 100% lockstep — making coordinate desync and ghost icons mathematically impossible!
+    """
     assert role in ("ci", "si", "hi")
     if role == "ci":
         cvar_name = HUD_CVAR_PACKED
+        vis_read_block = (
+            '\t\tEquals\n\t\t{\n\t\t\tsrcVar1\t\t"$raw_cv"\n\t\t\tresultVar\t"$vis_cv"\n\t\t}\n'
+        )
         unpack_block = (
             '\t\tSubtract\n\t\t{\n\t\t\tsrcVar1\t\t"$raw_cv"\n\t\t\tsrcVar2\t\t"$four"\n\t\t\tresultVar\t"$norm"\n\t\t}\n'
             '\t\tMultiply\n\t\t{\n\t\t\tsrcVar1\t\t"$norm"\n\t\t\tsrcVar2\t\t"$ten_k"\n\t\t\tresultVar\t"$packed"\n\t\t}\n'
             '\t\tAdd\n\t\t{\n\t\t\tsrcVar1\t\t"$packed"\n\t\t\tsrcVar2\t\t"$half"\n\t\t\tresultVar\t"$packed"\n\t\t}\n'
             '\t\tInt\n\t\t{\n\t\t\tsrcVar1\t\t"$packed"\n\t\t\tresultVar\t"$cur_val"\n\t\t}\n'
+            '\t\tLessOrEqual\n\t\t{\n\t\t\tsrcVar1\t\t\t"$vis_cv"\n\t\t\tsrcVar2\t\t\t"$vis_max"\n\t\t\tresultVar\t\t"$cur_val"\n\t\t\tLessEqualVar\t"$cur_val"\n\t\t\tgreaterVar\t\t"$last_val"\n\t\t}\n'
         )
     else:
         cvar_name = HUD_CVAR_PACKED_2
+        vis_read_block = (
+            f'\t\tConVar\n\t\t{{\n\t\t\tconvar\t\t"{HUD_CVAR_PACKED}"\n\t\t\tresultVar\t"$vis_cv"\n\t\t}}\n'
+            '\t\tMultiply\n\t\t{\n\t\t\tsrcVar1\t\t"$vis_cv"\n\t\t\tsrcVar2\t\t"$one"\n\t\t\tresultVar\t"$vis_cv"\n\t\t}\n'
+        )
         role_finish = (
             '\t\tEquals\n\t\t{\n\t\t\tsrcVar1\t\t"$hi_val"\n\t\t\tresultVar\t"$cur_val"\n\t\t}\n'
             if role == "hi"
@@ -703,7 +725,7 @@ def build_hud_anim_vmt(
             '\t\tMultiply\n\t\t{\n\t\t\tsrcVar1\t\t"$dig"\n\t\t\tsrcVar2\t\t"$block_frames"\n\t\t\tresultVar\t"$base_frame"\n\t\t}\n'
         )
     div_val = float(divisor if divisor is not None else 1)
-    raw_cv_init = "4.0" if role == "ci" else "0.0"
+    raw_cv_init = "5.0" if role == "ci" else "0.0"
     # Note: every custom proxy var MUST be declared with a decimal point so Source KeyValues
     # assigns MATERIAL_VAR_TYPE_FLOAT (0) instead of TYPE_INT (4), which truncates proxy results.
     text = (
@@ -718,7 +740,6 @@ def build_hud_anim_vmt(
         '\t"$nocull"\t\t\t1\n'
         '\t"$nofog"\t\t\t1\n'
         '\t"$nomip"\t\t\t1\n'
-        '\t"$nocompress"\t\t1\n'
         '\t"$nolod"\t\t\t1\n'
         '\t"$nodecal"\t\t\t1\n'
         '\t"$additive"\t\t\t0\n'
@@ -727,6 +748,9 @@ def build_hud_anim_vmt(
         "\n"
         '\t"$time"\t\t\t\t0.0\n'
         f'\t"$raw_cv"\t\t\t{raw_cv_init}\n'
+        '\t"$vis_cv"\t\t\t5.0\n'
+        '\t"$vis_max"\t\t\t4.99995\n'
+        f'\t"$blank_frame"\t\t{float(blank_frame):.1f}\n'
         '\t"$norm"\t\t\t\t0.0\n'
         '\t"$scaled"\t\t\t0.0\n'
         '\t"$cand_packed"\t\t0.0\n'
@@ -773,6 +797,7 @@ def build_hud_anim_vmt(
         '\t\tCurrentTime\n\t\t{\n\t\t\tresultVar\t"$time"\n\t\t}\n'
         f'\t\tConVar\n\t\t{{\n\t\t\tconvar\t\t"{cvar_name}"\n\t\t\tresultVar\t"$raw_cv"\n\t\t}}\n'
         '\t\tMultiply\n\t\t{\n\t\t\tsrcVar1\t\t"$raw_cv"\n\t\t\tsrcVar2\t\t"$one"\n\t\t\tresultVar\t"$raw_cv"\n\t\t}\n'
+        + vis_read_block
         + unpack_block
         + digit_extract_block
         + '\t\tSubtract\n\t\t{\n\t\t\tsrcVar1\t\t"$cur_val"\n\t\t\tsrcVar2\t\t"$last_val"\n\t\t\tresultVar\t"$delta"\n\t\t}\n'
@@ -789,6 +814,7 @@ def build_hud_anim_vmt(
         '\t\tAdd\n\t\t{\n\t\t\tsrcVar1\t\t"$anim_off"\n\t\t\tsrcVar2\t\t"$bias"\n\t\t\tresultVar\t"$anim_off"\n\t\t}\n'
         '\t\tAdd\n\t\t{\n\t\t\tsrcVar1\t\t"$base_frame"\n\t\t\tsrcVar2\t\t"$anim_off"\n\t\t\tresultVar\t"$active_frame"\n\t\t}\n'
         '\t\tLessOrEqual\n\t\t{\n\t\t\tsrcVar1\t\t\t"$anim_off"\n\t\t\tsrcVar2\t\t\t"$max_off"\n\t\t\tresultVar\t\t"$frame"\n\t\t\tLessEqualVar\t"$active_frame"\n\t\t\tgreaterVar\t\t"$base_frame"\n\t\t}\n'
+        '\t\tLessOrEqual\n\t\t{\n\t\t\tsrcVar1\t\t\t"$vis_cv"\n\t\t\tsrcVar2\t\t\t"$vis_max"\n\t\t\tresultVar\t\t"$frame"\n\t\t\tLessEqualVar\t"$frame"\n\t\t\tgreaterVar\t\t"$blank_frame"\n\t\t}\n'
         "\t}\n"
         "}\n"
     )
@@ -796,103 +822,60 @@ def build_hud_anim_vmt(
 
 
 def build_hudscriptedmode_res(*, extra_panels: str = "", include_elem00_hitmarker: bool = False) -> bytes:
-    """Patch `Elem02..14` as 13 borderless 1:1 equal-height animated `ImagePanel`s (and optionally `Elem00` for Hitmarker)."""
+    """Patch `Elem01..10, 12..14` as 13 animated Kill HUD `ImagePanel`s and `Elem11` as Hitmarker.
+
+    Compatibility design:
+      - Leaves `Elem00` (`HUD_LEFT_TOP`, slot 0 — #1 slot for single-box speedometers/timers)
+        100% untouched vanilla.
+      - Places Crosshair Hitmarker X on `Elem11` (`HUD_SCORE_1`, slot 11 — unused across ALL 3
+        layout modes of LinGe HUD on slots 0..4 and 12..14!) so disabling Bottom Kill HUD lets
+        LinGe HUD + 3D Damage + 120Hz Hitmarker X coexist seamlessly.
+      - Keeps vanilla readable `Label` text color on `Elem01Data..Elem14Data` (no alpha-0
+        `fgcolor_override`): our own image slots pass empty `dataval=""`, while external text
+        HUDs using `HUD_FLAG_NOBG` automatically hide `ElemXXIm` and display crisp white text.
+    """
     raw = HUD_RES_TEMPLATE_PATH.read_text(encoding="utf-8")
     nl = "\r\n" if "\r\n" in raw else "\n"
 
-    if include_elem00_hitmarker:
-        s0 = raw.find('\t"Elem00Data"')
-        e0 = raw.find('\t"Elem01Data"', s0)
-        assert s0 > 0 and e0 > s0, "Failed to locate Elem00 section in hudscriptedmode_stock.res"
-        elem00_block = nl.join([
-            '\t"Elem00Data"',
-            "\t{",
-            '\t\t"fieldName"\t"Elem00Data"',
-            '\t\t"xpos"\t\t"277"',
-            '\t\t"ypos"\t\t"197"',
-            '\t\t"wide"\t\t"86"',
-            '\t\t"tall"\t\t"86"',
-            '\t\t"textAlignment"\t"center"',
-            '\t\t"zpos"\t\t"4"',
-            '\t\t"ControlName"\t"Label"',
-            '\t\t"visible"\t"0"',
-            '\t\t"paintbackground"\t"0"',
-            '\t\t"paintborder"\t"0"',
-            '\t\t"bgcolor_override"\t"0 0 0 0"',
-            '\t\t"fgcolor_override"\t"0 0 0 0"',
-            "\t}",
-            "",
-            '\t"Elem00Im"',
-            "\t{",
-            '\t\t"fieldName"\t"Elem00Im"',
-            '\t\t"xpos"\t\t"277"',
-            '\t\t"ypos"\t\t"197"',
-            '\t\t"wide"\t\t"86"',
-            '\t\t"tall"\t\t"86"',
-            '\t\t"zpos"\t\t"5"',
-            '\t\t"image"\t\t"aaa_dmg_hud/hitmarker_anim"',
-            '\t\t"scaleImage"\t"1"',
-            '\t\t"ControlName"\t"ImagePanel"',
-            '\t\t"visible"\t"0"',
-            '\t\t"enabled"\t"1"',
-            '\t\t"paintborder"\t"0"',
-            '\t\t"fillcolor"\t"0 0 0 0"',
-            '\t\t"drawcolor"\t"255 255 255 255"',
-            "\t}",
-            "",
-            '\t"Elem00Fl"',
-            "\t{",
-            '\t\t"fieldName"\t"Elem00Fl"',
-            '\t\t"xpos"\t\t"277"',
-            '\t\t"ypos"\t\t"197"',
-            '\t\t"wide"\t\t"86"',
-            '\t\t"tall"\t\t"86"',
-            '\t\t"zpos"\t\t"-2"',
-            '\t\t"scaleImage"\t"1"',
-            '\t\t"ControlName"\t"ImagePanel"',
-            '\t\t"visible"\t"0"',
-            '\t\t"enabled"\t"1"',
-            '\t\t"paintbackground"\t"0"',
-            '\t\t"paintborder"\t"0"',
-            '\t\t"fillcolor"\t"0 0 0 0"',
-            "\t}",
-            "",
-        ]) + nl
-        raw = raw[:s0] + elem00_block + raw[e0:]
-
-    start_tok = '\t"Elem02Data"'
+    start_tok = '\t"Elem01Data"'
     end_tok = f"{nl}/////////////////// "
     s_idx = raw.find(start_tok)
     e_idx = raw.find(end_tok, s_idx)
-    assert s_idx > 0 and e_idx > s_idx, "Failed to locate Elem02..14 section in hudscriptedmode_stock.res"
+    assert s_idx > 0 and e_idx > s_idx, "Failed to locate Elem01..14 section in hudscriptedmode_stock.res"
+
+    s11_stock = raw.find('\t"Elem11Data"', s_idx, e_idx)
+    s12_stock = raw.find('\t"Elem12Data"', s11_stock, e_idx)
+    assert s11_stock > s_idx and s12_stock > s11_stock, "Failed to locate Elem11Data..Elem12Data in hudscriptedmode_stock.res"
+    stock_elem11 = raw[s11_stock:s12_stock].rstrip()
 
     def _slot(idx: int, x_pos: int, img_name: str, draw_rgba: str) -> str:
-        box = int(round(HUD_BOX_VGUI))
+        # Anchor Elem01..10,12..14 at (0, 0, 0, 0) in .res across every resolution & aspect ratio:
+        # Valve CHudScriptedMode::OffsetElemPos applies HUDPlace deltas to ElemXXData always,
+        # but skips ElemXXIm when HUD_FLAG_NOBG (0x40) is set. Anchoring at (0,0,0,0) lets our
+        # VScript re-sync ElemXXData back to (0,0,0,0) under NOBG (0.00001 -> int 0px) before
+        # reclaiming slots, guaranteeing zero negative-width or coordinate drift on repeated swaps.
+        del x_pos
         lines = [
             f'\t"Elem{idx:02d}Data"',
             "\t{",
             f'\t\t"fieldName"\t"Elem{idx:02d}Data"',
-            f'\t\t"xpos"\t\t"{x_pos}"',
-            '\t\t"ypos"\t\t"416"',
-            f'\t\t"wide"\t\t"{box}"',
-            f'\t\t"tall"\t\t"{box}"',
-            '\t\t"textAlignment"\t"center"',
+            '\t\t"xpos"\t\t"0"',
+            '\t\t"ypos"\t\t"0"',
+            '\t\t"wide"\t\t"0"',
+            '\t\t"tall"\t\t"0"',
+            '\t\t"textAlignment"\t"west"',
             '\t\t"zpos"\t\t"1"',
             '\t\t"ControlName"\t"Label"',
             '\t\t"visible"\t"0"',
-            '\t\t"paintbackground"\t"0"',
-            '\t\t"paintborder"\t"0"',
-            '\t\t"bgcolor_override"\t"0 0 0 0"',
-            '\t\t"fgcolor_override"\t"0 0 0 0"',
             "\t}",
             "",
             f'\t"Elem{idx:02d}Im"',
             "\t{",
             f'\t\t"fieldName"\t"Elem{idx:02d}Im"',
-            f'\t\t"xpos"\t\t"{x_pos}"',
-            '\t\t"ypos"\t\t"416"',
-            f'\t\t"wide"\t\t"{box}"',
-            f'\t\t"tall"\t\t"{box}"',
+            '\t\t"xpos"\t\t"0"',
+            '\t\t"ypos"\t\t"0"',
+            '\t\t"wide"\t\t"0"',
+            '\t\t"tall"\t\t"0"',
             '\t\t"zpos"\t\t"2"',
             f'\t\t"image"\t\t"aaa_dmg_hud/{img_name}"',
             '\t\t"scaleImage"\t"1"',
@@ -907,10 +890,10 @@ def build_hudscriptedmode_res(*, extra_panels: str = "", include_elem00_hitmarke
             f'\t"Elem{idx:02d}Fl"',
             "\t{",
             f'\t\t"fieldName"\t"Elem{idx:02d}Fl"',
-            f'\t\t"xpos"\t\t"{x_pos}"',
-            '\t\t"ypos"\t\t"416"',
-            f'\t\t"wide"\t\t"{box}"',
-            f'\t\t"tall"\t\t"{box}"',
+            '\t\t"xpos"\t\t"0"',
+            '\t\t"ypos"\t\t"0"',
+            '\t\t"wide"\t\t"0"',
+            '\t\t"tall"\t\t"0"',
             '\t\t"zpos"\t\t"-2"',
             '\t\t"scaleImage"\t"1"',
             '\t\t"ControlName"\t"ImagePanel"',
@@ -926,22 +909,80 @@ def build_hudscriptedmode_res(*, extra_panels: str = "", include_elem00_hitmarke
     ci_rgba = "104 255 156 255"
     si_rgba = "255 224 92 255"
     hi_rgba = "233 155 155 255"
-    slot_specs = [
-        (2, 234, "skull_green_anim", "255 255 255 255"),
-        (3, 242, "ci_d3", ci_rgba),
-        (4, 250, "ci_d2", ci_rgba),
-        (5, 258, "ci_d1", ci_rgba),
-        (6, 266, "ci_d0", ci_rgba),
-        (7, 294, "skull_yellow_anim", "255 255 255 255"),
-        (8, 302, "si_d2", si_rgba),
-        (9, 310, "si_d1", si_rgba),
-        (10, 318, "si_d0", si_rgba),
-        (11, 346, "skull_pink_anim", "255 255 255 255"),
+    slot_specs_before = [
+        (1, 234, "skull_green_anim", "255 255 255 255"),
+        (2, 242, "ci_d3", ci_rgba),
+        (3, 250, "ci_d2", ci_rgba),
+        (4, 258, "ci_d1", ci_rgba),
+        (5, 266, "ci_d0", ci_rgba),
+        (6, 294, "skull_yellow_anim", "255 255 255 255"),
+        (7, 302, "si_d2", si_rgba),
+        (8, 310, "si_d1", si_rgba),
+        (9, 318, "si_d0", si_rgba),
+        (10, 346, "skull_pink_anim", "255 255 255 255"),
+    ]
+    slot_specs_after = [
         (12, 354, "hi_d2", hi_rgba),
         (13, 362, "hi_d1", hi_rgba),
         (14, 370, "hi_d0", hi_rgba),
     ]
-    patched_mid = (nl + nl).join(_slot(*spec) for spec in slot_specs) + nl
+    blocks = [_slot(*spec) for spec in slot_specs_before]
+    if include_elem00_hitmarker:
+        elem11_hm = nl.join([
+            '\t"Elem11Data"',
+            "\t{",
+            '\t\t"fieldName"\t"Elem11Data"',
+            '\t\t"xpos"\t\t"277"',
+            '\t\t"ypos"\t\t"197"',
+            '\t\t"wide"\t\t"86"',
+            '\t\t"tall"\t\t"86"',
+            '\t\t"textAlignment"\t"west"',
+            '\t\t"zpos"\t\t"4"',
+            '\t\t"ControlName"\t"Label"',
+            '\t\t"visible"\t"0"',
+            "\t}",
+            "",
+            '\t"Elem11Im"',
+            "\t{",
+            '\t\t"fieldName"\t"Elem11Im"',
+            '\t\t"xpos"\t\t"277"',
+            '\t\t"ypos"\t\t"197"',
+            '\t\t"wide"\t\t"86"',
+            '\t\t"tall"\t\t"86"',
+            '\t\t"zpos"\t\t"5"',
+            '\t\t"image"\t\t"aaa_dmg_hud/hitmarker_anim"',
+            '\t\t"scaleImage"\t"1"',
+            '\t\t"ControlName"\t"ImagePanel"',
+            '\t\t"visible"\t"0"',
+            '\t\t"enabled"\t"1"',
+            '\t\t"paintborder"\t"0"',
+            '\t\t"fillcolor"\t"0 0 0 0"',
+            '\t\t"drawcolor"\t"255 255 255 255"',
+            "\t}",
+            "",
+            '\t"Elem11Fl"',
+            "\t{",
+            '\t\t"fieldName"\t"Elem11Fl"',
+            '\t\t"xpos"\t\t"277"',
+            '\t\t"ypos"\t\t"197"',
+            '\t\t"wide"\t\t"86"',
+            '\t\t"tall"\t\t"86"',
+            '\t\t"zpos"\t\t"-2"',
+            '\t\t"scaleImage"\t"1"',
+            '\t\t"ControlName"\t"ImagePanel"',
+            '\t\t"visible"\t"0"',
+            '\t\t"enabled"\t"1"',
+            '\t\t"paintbackground"\t"0"',
+            '\t\t"paintborder"\t"0"',
+            '\t\t"fillcolor"\t"0 0 0 0"',
+            "\t}",
+        ])
+        blocks.append(elem11_hm)
+    else:
+        blocks.append(stock_elem11)
+    blocks.extend(_slot(*spec) for spec in slot_specs_after)
+
+    patched_mid = (nl + nl).join(blocks) + nl
     out_text = raw[:s_idx] + patched_mid + raw[e_idx:]
     if extra_panels.strip():
         close_idx = out_text.rfind("}")
@@ -1155,17 +1196,14 @@ def build_shared_asset_entries(
         for glyph, sfx in GLYPH_CHARS:
             stem = f"{prefix}{sfx}"
             entries[f"materials/sprites/aaa_dmg_hud/{stem}.vmt"] = build_glyph_vmt(stem)
-            entries[f"materials/sprites/aaa_dmg_hud/{stem}.vtf"] = encode_singleframe_vtf_bgra8888(
-                frames[glyph]
-            )
+            entries[f"materials/sprites/aaa_dmg_hud/{stem}.vtf"] = encode_vtf_dxt5([frames[glyph]])
         for step in range(RING_STEPS + 1):
             rstem = f"{r_prefix}{step:02d}"
             entries[f"materials/sprites/aaa_dmg_hud/{rstem}.vmt"] = build_glyph_vmt(rstem)
-            entries[f"materials/sprites/aaa_dmg_hud/{rstem}.vtf"] = encode_singleframe_vtf_bgra8888(
-                rings[step]
-            )
+            entries[f"materials/sprites/aaa_dmg_hud/{rstem}.vtf"] = encode_vtf_dxt5([rings[step]])
 
     # 120Hz GPU-driven multi-frame skull & shared digit textures + material proxies
+    # Each VTF appends 1 fully transparent blank frame selected by GPU when cl_ideal_spec_mode >= 5.0
     skull_specs = [
         ("skull_green_anim", HUD_SKULL_COLORS["skull_green_anim"], "ci", HUD_CI_FRAMES, False),
         ("skull_yellow_anim", HUD_SKULL_COLORS["skull_yellow_anim"], "si", HUD_SI_FRAMES, True),
@@ -1173,13 +1211,17 @@ def build_shared_asset_entries(
     ]
     for stem, rgb, role, n_frames, is_si in skull_specs:
         anim_frames = render_hud_skull_anim_frames(rgb, n_frames, is_si)
-        entries[f"materials/vgui/aaa_dmg_hud/{stem}.vtf"] = encode_vtf_bgra8888(anim_frames)
+        anim_frames.append(Image.new("RGBA", (HUD_SKULL_SZ, HUD_SKULL_SZ), (0, 0, 0, 0)))
+        blank_idx = len(anim_frames) - 1
+        entries[f"materials/vgui/aaa_dmg_hud/{stem}.vtf"] = encode_vtf_dxt5(anim_frames)
         entries[f"materials/vgui/aaa_dmg_hud/{stem}.vmt"] = build_hud_anim_vmt(
-            stem, role, HUD_VMT_FPS, float(n_frames) - 1.1
+            stem, role, HUD_VMT_FPS, float(n_frames) - 1.1, blank_frame=blank_idx
         )
 
     digit_frames = render_hud_digit_anim_frames()
-    entries["materials/vgui/aaa_dmg_hud/hud_digits_anim.vtf"] = encode_vtf_bgra8888(digit_frames)
+    digit_frames.append(Image.new("RGBA", (HUD_DIGIT_SZ, HUD_DIGIT_SZ), (0, 0, 0, 0)))
+    digit_blank_idx = len(digit_frames) - 1
+    entries["materials/vgui/aaa_dmg_hud/hud_digits_anim.vtf"] = encode_vtf_dxt5(digit_frames)
     for role, count, fps in (("ci", 4, HUD_CI_DIGIT_FPS), ("si", 3, HUD_SI_DIGIT_FPS), ("hi", 3, HUD_HI_DIGIT_FPS)):
         for place_idx, div in enumerate((1, 10, 100, 1000)[:count]):
             entries[f"materials/vgui/aaa_dmg_hud/{role}_d{place_idx}.vmt"] = build_hud_anim_vmt(
@@ -1187,6 +1229,7 @@ def build_shared_asset_entries(
                 role,
                 fps,
                 float(HUD_DIGIT_SLICE_FRAMES) - 1.1,
+                blank_frame=digit_blank_idx,
                 divisor=div,
             )
     entries.update(build_ui_menu_sfx_entries())
@@ -1256,9 +1299,12 @@ __RING_ENTRIES__
 \t\t},
 \t\tCFG = {
 \t\t\tenabled = true,
+\t\t\tpopup_mode = "all",     // "all" (dmg + k+1) | "kill" (k+1 only) | "skull" (pure skull icon, no digits)
 \t\t\tshow_common_dmg = true,
+\t\t\tshow_si_dmg = true,
 \t\t\tshow_target_hp = true,
 \t\t\thud_enabled = true,
+\t\t\thud_force = false,      // true when user explicitly toggled Kill HUD ON over a conflicting external HUD
 \t\t\thud_mode = "kills",     // "kills" = green💀 common + yellow💀 SI + pink💀 Tank/Witch
 \t\t\thud_pos = "bot",        // "bot" | "low" | "top" | "tr" | "tl"
 \t\t\thud_scale = "1080p",    // "720p" | "1080p" | "2k" | "4k"
@@ -1298,6 +1344,12 @@ __RING_ENTRIES__
 \t\t_maxHpCache = {},
 \t\t_killedBosses = {},
 \t\t_killedBossHs = {},
+\t\t_bossLastAttacker = {},
+\t\t_propOwners = {},
+\t\t_killedMeta = {},
+\t\t_creditedKills = {},
+\t\t_recentBlastSources = [],
+\t\t_recentFireSources = [],
 \t\t_lastAnonBossTime = -99.0,
 \t\t_forcedChallenge = false,
 \t\t_hudLastText = "",
@@ -1327,6 +1379,31 @@ __RING_ENTRIES__
 \t\t_roundStartTime = 0.0,
 \t\t_uiSfxPrecached = false,
 \t\t_uiSfxPrecachedVols = {},
+\t\t_origHudSetLayout = null,
+\t\t_origHudPlace = null,
+\t\t_inInternalHudApply = false,
+\t\t_inInternalHudPlace = false,
+\t\t_ownHudFields = {},
+\t\t_ownActiveSlots = {},
+\t\t_extHudFields = {},
+\t\t_extHudPlace = {},
+\t\t_lastExtHudTime = -99.0,
+\t\t_hudBlanked = false,
+\t\t_extHasKillConflict = false,
+\t\t_autoYieldHud = false,
+\t\t_userForcedHud = false,
+\t\t_autoYieldNotified = false,
+\t\t_hudConflictNotified = false,
+\t\t_hudConflictSlot = -1,
+\t\t_hudConflictName = "",
+\t\t_lastPlaceCi = "",
+\t\t_lastPlaceSi = "",
+\t\t_lastPlaceHi = "",
+\t\t_lastPlaceHm = false,
+\t\t_ourUccFn = null,
+\t\t_inUccFallback = false,
+\t\t_lastUccTime = -99.0,
+\t\t_lastUccArg = "",
 \t\t_lastUiSfx = "nav",
 \t\tUI_SFX_FILES = {
 \t\t\tnav = "ui_nav.mp3",
@@ -1367,6 +1444,12 @@ __RING_ENTRIES__
 \tif (!("_maxHpCache" in ::AAA_DmgHud)) ::AAA_DmgHud._maxHpCache <- {};
 \tif (!("_killedBosses" in ::AAA_DmgHud)) ::AAA_DmgHud._killedBosses <- {};
 \tif (!("_killedBossHs" in ::AAA_DmgHud)) ::AAA_DmgHud._killedBossHs <- {};
+\tif (!("_bossLastAttacker" in ::AAA_DmgHud)) ::AAA_DmgHud._bossLastAttacker <- {};
+\tif (!("_propOwners" in ::AAA_DmgHud)) ::AAA_DmgHud._propOwners <- {};
+\tif (!("_killedMeta" in ::AAA_DmgHud)) ::AAA_DmgHud._killedMeta <- {};
+\tif (!("_creditedKills" in ::AAA_DmgHud)) ::AAA_DmgHud._creditedKills <- {};
+\tif (!("_recentBlastSources" in ::AAA_DmgHud)) ::AAA_DmgHud._recentBlastSources <- [];
+\tif (!("_recentFireSources" in ::AAA_DmgHud)) ::AAA_DmgHud._recentFireSources <- [];
 \tif (!("_lastAnonBossTime" in ::AAA_DmgHud)) ::AAA_DmgHud._lastAnonBossTime <- -99.0;
 \tif (!("_forcedChallenge" in ::AAA_DmgHud)) ::AAA_DmgHud._forcedChallenge <- false;
 \tif (!("_hudLastText" in ::AAA_DmgHud)) ::AAA_DmgHud._hudLastText <- "";
@@ -1396,6 +1479,31 @@ __RING_ENTRIES__
 \tif (!("_roundStartTime" in ::AAA_DmgHud)) ::AAA_DmgHud._roundStartTime <- 0.0;
 \tif (!("_uiSfxPrecached" in ::AAA_DmgHud)) ::AAA_DmgHud._uiSfxPrecached <- false;
 \tif (!("_uiSfxPrecachedVols" in ::AAA_DmgHud)) ::AAA_DmgHud._uiSfxPrecachedVols <- {};
+\tif (!("_origHudSetLayout" in ::AAA_DmgHud)) ::AAA_DmgHud._origHudSetLayout <- null;
+\tif (!("_origHudPlace" in ::AAA_DmgHud)) ::AAA_DmgHud._origHudPlace <- null;
+\tif (!("_inInternalHudApply" in ::AAA_DmgHud)) ::AAA_DmgHud._inInternalHudApply <- false;
+\tif (!("_inInternalHudPlace" in ::AAA_DmgHud)) ::AAA_DmgHud._inInternalHudPlace <- false;
+\tif (!("_ownHudFields" in ::AAA_DmgHud)) ::AAA_DmgHud._ownHudFields <- {};
+\tif (!("_ownActiveSlots" in ::AAA_DmgHud)) ::AAA_DmgHud._ownActiveSlots <- {};
+\tif (!("_extHudFields" in ::AAA_DmgHud)) ::AAA_DmgHud._extHudFields <- {};
+\tif (!("_extHudPlace" in ::AAA_DmgHud)) ::AAA_DmgHud._extHudPlace <- {};
+\tif (!("_lastExtHudTime" in ::AAA_DmgHud)) ::AAA_DmgHud._lastExtHudTime <- -99.0;
+\tif (!("_hudBlanked" in ::AAA_DmgHud)) ::AAA_DmgHud._hudBlanked <- false;
+\tif (!("_extHasKillConflict" in ::AAA_DmgHud)) ::AAA_DmgHud._extHasKillConflict <- false;
+\tif (!("_autoYieldHud" in ::AAA_DmgHud)) ::AAA_DmgHud._autoYieldHud <- false;
+\tif (!("_userForcedHud" in ::AAA_DmgHud)) ::AAA_DmgHud._userForcedHud <- false;
+\tif (!("_autoYieldNotified" in ::AAA_DmgHud)) ::AAA_DmgHud._autoYieldNotified <- false;
+\tif (!("_hudConflictNotified" in ::AAA_DmgHud)) ::AAA_DmgHud._hudConflictNotified <- false;
+\tif (!("_hudConflictSlot" in ::AAA_DmgHud)) ::AAA_DmgHud._hudConflictSlot <- -1;
+\tif (!("_hudConflictName" in ::AAA_DmgHud)) ::AAA_DmgHud._hudConflictName <- "";
+\tif (!("_lastPlaceCi" in ::AAA_DmgHud)) ::AAA_DmgHud._lastPlaceCi <- "";
+\tif (!("_lastPlaceSi" in ::AAA_DmgHud)) ::AAA_DmgHud._lastPlaceSi <- "";
+\tif (!("_lastPlaceHi" in ::AAA_DmgHud)) ::AAA_DmgHud._lastPlaceHi <- "";
+\tif (!("_lastPlaceHm" in ::AAA_DmgHud)) ::AAA_DmgHud._lastPlaceHm <- false;
+\tif (!("_ourUccFn" in ::AAA_DmgHud)) ::AAA_DmgHud._ourUccFn <- null;
+\tif (!("_inUccFallback" in ::AAA_DmgHud)) ::AAA_DmgHud._inUccFallback <- false;
+\tif (!("_lastUccTime" in ::AAA_DmgHud)) ::AAA_DmgHud._lastUccTime <- -99.0;
+\tif (!("_lastUccArg" in ::AAA_DmgHud)) ::AAA_DmgHud._lastUccArg <- "";
 \tif (!("_lastUiSfx" in ::AAA_DmgHud)) ::AAA_DmgHud._lastUiSfx <- "nav";
 \t::AAA_DmgHud.UI_SFX_FILES <- {
 \t\tnav = "ui_nav.mp3",
@@ -1413,12 +1521,14 @@ __RING_ENTRIES__
 \t};
 \tif (!("col_pink" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.col_pink <- [233, 155, 155];
 \tif (!("hud_enabled" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hud_enabled <- true;
+\tif (!("hud_force" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hud_force <- false;
 \tif (!("hud_mode" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hud_mode <- "kills";
 \tif (!("hud_pos" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hud_pos <- "bot";
 \tif (!("hud_scale" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hud_scale <- "1080p";
 \tif (!("hud_off_x" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hud_off_x <- 0;
 \tif (!("hud_off_y" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hud_off_y <- 0;
 \tif (!("hud_step" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hud_step <- 6;
+\tif (!("popup_mode" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.popup_mode <- "all";
 \tif (!("menu_lang" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.menu_lang <- "cn";
 \tif (!("hm_enabled" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_enabled <- true;
 \tif (!("hm_sound" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_sound <- true;
@@ -2368,36 +2478,76 @@ __RING_ENTRIES__
 \treturn true;
 };
 
+::AAA_DmgHud.GetAllHumanSurvivors <- function()
+{
+\tlocal self = ::AAA_DmgHud;
+\tlocal out = [];
+\tlocal p = null;
+\twhile ((p = Entities.FindByClassname(p, "player")) != null)
+\t{
+\t\tif (self.IsHumanSurvivor(p)) out.append(p);
+\t}
+\tif (out.len() == 0)
+\t{
+\t\tlocal host = null;
+\t\ttry { host = GetListenServerHost(); } catch (e) {}
+\t\tif (host != null && host.IsValid()) out.append(host);
+\t}
+\treturn out;
+};
+
+::AAA_DmgHud.SyncHudHidden <- function(forceCmd = false)
+{
+\tlocal self = ::AAA_DmgHud;
+\tif (!forceCmd && self._hudBlanked) return;
+\tlocal humans = self.GetAllHumanSurvivors();
+\tif (humans.len() == 0) return;
+\tlocal cmd = "__HUD_CVAR_PACKED__ 5;";
+\tforeach (p in humans)
+\t{
+\t\tself.SendClientCmd(p, cmd, 0.0);
+\t}
+\tself._hudBlanked = true;
+\tself._cmdLastCi = -1;
+};
+
 ::AAA_DmgHud.SyncHudConVars <- function(ciVal, siVal, hiVal, forceCmd = false)
 {
 \tlocal self = ::AAA_DmgHud;
 \tlocal c = (ciVal < 0 ? 0 : (ciVal > __HUD_CI_MAX__ ? __HUD_CI_MAX__ : ciVal)).tointeger();
 \tlocal s = (siVal < 0 ? 0 : (siVal > __HUD_SI_MAX__ ? __HUD_SI_MAX__ : siVal)).tointeger();
 \tlocal h = (hiVal < 0 ? 0 : (hiVal > __HUD_HI_MAX__ ? __HUD_HI_MAX__ : hiVal)).tointeger();
-\tlocal needCi = forceCmd || !self._hudPrimed || c != self._cmdLastCi;
+\tlocal needCi = forceCmd || !self._hudPrimed || self._hudBlanked || c != self._cmdLastCi;
 \tlocal needSiHi = forceCmd || !self._hudPrimed || s != self._cmdLastSi || h != self._cmdLastHi;
 \tif (!needCi && !needSiHi) return true;
+\tlocal humans = self.GetAllHumanSurvivors();
+\tif (humans.len() == 0) return false;
 \tlocal host = null;
 \ttry { host = GetListenServerHost(); } catch (e) {}
-\tif (host == null || !host.IsValid()) return false;
-\tlocal cmd = "";
-\tif (needCi)
-\t{
-\t\tcmd += format("%s %d.%04d;", "__HUD_CVAR_PACKED__", 4 + (c / 10000), c % 10000);
-\t}
-\tif (needSiHi)
+\tlocal ciPart = needCi ? format("%s %d.%04d;", "__HUD_CVAR_PACKED__", 4 + (c / 10000), c % 10000) : "";
+\tlocal siHiPart = needSiHi ? format("%s 0.%03d%03d;", "__HUD_CVAR_PACKED_2__", h, s) : "";
+\tlocal hostDspBusy = false;
+\tif (needSiHi && self._hudPrimed)
 \t{
 \t\tlocal curDsp = 0.0;
-\t\tif (self._hudPrimed)
+\t\ttry { curDsp = Convars.GetFloat("__HUD_CVAR_PACKED_2__"); } catch (eDsp) {}
+\t\tif (curDsp >= 1.0) hostDspBusy = true;
+\t}
+\tlocal attempted = false;
+\tlocal sentAny = false;
+\tforeach (p in humans)
+\t{
+\t\tlocal isHost = (host != null && host.IsValid() && p == host);
+\t\tlocal cmd = ciPart;
+\t\tif (siHiPart != "" && (!isHost || !hostDspBusy)) cmd += siHiPart;
+\t\tif (cmd != "")
 \t\t{
-\t\t\ttry { curDsp = Convars.GetFloat("__HUD_CVAR_PACKED_2__"); } catch (eDsp) {}
-\t\t}
-\t\tif (!self._hudPrimed || curDsp < 1.0)
-\t\t{
-\t\t\tcmd += format("%s 0.%03d%03d;", "__HUD_CVAR_PACKED_2__", h, s);
+\t\t\tattempted = true;
+\t\t\tif (self.SendClientCmd(p, cmd, 0.0)) sentAny = true;
 \t\t}
 \t}
-\tif (cmd != "" && !self.SendClientCmd(host, cmd, 0.0)) return false;
+\tif (attempted && !sentAny) return false;
+\tself._hudBlanked = false;
 \tself._cmdLastCi = c;
 \tself._cmdLastSi = s;
 \tself._cmdLastHi = h;
@@ -2413,22 +2563,35 @@ __RING_ENTRIES__
 ::AAA_DmgHud.RestorePacked2IfDrifted <- function(force = false)
 {
 \tlocal self = ::AAA_DmgHud;
-\tif (!self.CFG.hud_enabled || !self._hudPrimed) return;
+\tif (!self.CFG.hud_enabled || self._autoYieldHud || self._hudBlanked || !self._hudPrimed) return;
 \tif (self._cmdLastSi < 0 || self._cmdLastHi < 0) return;
 \tlocal expected = (self._cmdLastHi * 1000 + self._cmdLastSi).tofloat() / 1000000.0;
 \tlocal cur = -1.0;
 \ttry { cur = Convars.GetFloat("__HUD_CVAR_PACKED_2__"); } catch (e) {}
 \t// Respect genuine vanilla integer DSP presets (e.g. underwater/explosion >= 1); VMT holds last valid count.
-\tif (cur >= 1.0) return;
-\tif (!force)
-\t{
-\t\tif (cur >= 0.0 && (cur - expected) <= 0.0000004 && (expected - cur) <= 0.0000004) return;
-\t}
+\tlocal hostBusy = (cur >= 1.0);
+\tlocal hostDrifted = (!hostBusy) && (cur < 0.0 || (cur - expected) > 0.0000004 || (expected - cur) > 0.0000004);
+\tif (!force && !hostDrifted) return;
 \tlocal host = null;
 \ttry { host = GetListenServerHost(); } catch (e2) {}
-\tif (host != null && host.IsValid())
+\tlocal packedCmd = format("%s 0.%03d%03d;", "__HUD_CVAR_PACKED_2__", self._cmdLastHi, self._cmdLastSi);
+\tif (force)
 \t{
-\t\tself.SendClientCmd(host, format("%s 0.%03d%03d;", "__HUD_CVAR_PACKED_2__", self._cmdLastHi, self._cmdLastSi), 0.0);
+\t\tlocal humans = self.GetAllHumanSurvivors();
+\t\tlocal ciCmd = (self._cmdLastCi >= 0)
+\t\t\t? format("%s %d.%04d;", "__HUD_CVAR_PACKED__", 4 + (self._cmdLastCi / 10000), self._cmdLastCi % 10000)
+\t\t\t: "";
+\t\tforeach (p in humans)
+\t\t{
+\t\t\tlocal isHost = (host != null && host.IsValid() && p == host);
+\t\t\tlocal cmd = ciCmd;
+\t\t\tif (!isHost || !hostBusy) cmd += packedCmd;
+\t\t\tif (cmd != "") self.SendClientCmd(p, cmd, 0.0);
+\t\t}
+\t}
+\telse if (hostDrifted && host != null && host.IsValid())
+\t{
+\t\tself.SendClientCmd(host, packedCmd, 0.0);
 \t}
 };
 
@@ -2444,6 +2607,7 @@ __RING_ENTRIES__
 \tif (!introNow)
 \t{
 \t\tself.RestorePacked2IfDrifted(false);
+\t\tself.CheckExternalHudOverwrite();
 \t}
 \tif (!self._guardScheduled)
 \t{
@@ -2477,9 +2641,12 @@ __RING_ENTRIES__
 ::AAA_DmgHud.GetHudSlotIds <- function()
 {
 \tlocal self = ::AAA_DmgHud;
-\t// L4D2 server.dll enum order: 2=MID_TOP, 3=MID_BOT, 4=RIGHT_TOP, 5=RIGHT_BOT,
-\t// 6=TICKER, 7=FAR_LEFT, 8=FAR_RIGHT, 9=MID_BOX, 10=SCORE_TITLE, 11..14=SCORE_1..4
+\t// L4D2 server.dll enum order:
+\t//   0=HUD_LEFT_TOP (left 100% vanilla free for external single-box VScript HUDs)
+\t//   1..10, 12..14=Kill Counter HUD (13 slots)
+\t//   11=HUD_SCORE_1 (Crosshair 3-Tier Hitmarker X — unused across all 3 LinGe HUD layout modes!)
 \treturn [
+\t\tself.ResolveHudConst("HUD_LEFT_BOT", 1),
 \t\tself.ResolveHudConst("HUD_MID_TOP", 2),
 \t\tself.ResolveHudConst("HUD_MID_BOT", 3),
 \t\tself.ResolveHudConst("HUD_RIGHT_TOP", 4),
@@ -2489,7 +2656,6 @@ __RING_ENTRIES__
 \t\tself.ResolveHudConst("HUD_FAR_RIGHT", 8),
 \t\tself.ResolveHudConst("HUD_MID_BOX", 9),
 \t\tself.ResolveHudConst("HUD_SCORE_TITLE", 10),
-\t\tself.ResolveHudConst("HUD_SCORE_1", 11),
 \t\tself.ResolveHudConst("HUD_SCORE_2", 12),
 \t\tself.ResolveHudConst("HUD_SCORE_3", 13),
 \t\tself.ResolveHudConst("HUD_SCORE_4", 14),
@@ -2498,20 +2664,21 @@ __RING_ENTRIES__
 
 ::AAA_DmgHud.PlaceHudGroup <- function(layout, skullArrIdx, endArrIdx, dLen, gLeft)
 {
+\tlocal self = ::AAA_DmgHud;
 \tlocal boxSz = layout.boxSz;
 \tlocal boxY = layout.boxY;
 \tlocal boxW = layout.boxW;
 \tlocal boxH = layout.boxH;
 \tlocal slots = layout.slots;
 \tlocal skullCx = gLeft + layout.skVisW * 0.5;
-\tHUDPlace(slots[skullArrIdx], (skullCx - boxSz * 0.5 + 0.001) / 640.0, boxY, boxW, boxH);
+\tself.CallNativeHudPlace(slots[skullArrIdx], (skullCx - boxSz * 0.5 + 0.001) / 640.0, boxY, boxW, boxH);
 
 \tlocal firstCx = gLeft + layout.skVisW + layout.skGap + layout.digVisW * 0.5;
 \tlocal startArr = (endArrIdx + 1) - dLen;
 \tfor (local idx = 0; idx < dLen; idx += 1)
 \t{
 \t\tlocal dCx = firstCx + idx * layout.digStep;
-\t\tHUDPlace(slots[startArr + idx], (dCx - boxSz * 0.5 + 0.001) / 640.0, boxY, boxW, boxH);
+\t\tself.CallNativeHudPlace(slots[startArr + idx], (dCx - boxSz * 0.5 + 0.001) / 640.0, boxY, boxW, boxH);
 \t}
 };
 
@@ -2663,23 +2830,33 @@ __RING_ENTRIES__
 ::AAA_DmgHud.GetHudPrimaryState <- function()
 {
 \tlocal self = ::AAA_DmgHud;
+\t// Ensure host state is initialized (loads campaign-saved kills in solo/co-op)
 \tlocal host = null;
 \ttry { host = GetListenServerHost(); } catch (e) {}
-\tif (self.IsHumanSurvivor(host))
-\t{
-\t\tlocal hIdx = host.GetEntityIndex();
-\t\tif (hIdx in self._pStats) return self._pStats[hIdx];
-\t\treturn self.GetPlayerState(host);
-\t}
-\tlocal best = null;
+\tif (self.IsHumanSurvivor(host)) self.GetPlayerState(host);
+\t// Aggregate across all human survivors so solo == personal kills and local co-op displays
+\t// an aligned, identical squad total across every player's shared HudScriptedMode layout.
+\tlocal totCi = 0;
+\tlocal totSi = 0;
+\tlocal totHi = 0;
+\tlocal totK = 0;
+\tlocal any = false;
 \tforeach (_, st in self._pStats)
 \t{
-\t\tif (self.IsHumanSurvivor(st.player))
-\t\t{
-\t\t\tif (best == null || st.kills > best.kills) best = st;
-\t\t}
+\t\tany = true;
+\t\ttotCi += st.ciKills;
+\t\ttotSi += st.siKills;
+\t\ttotHi += ("hiKills" in st) ? st.hiKills : 0;
+\t\ttotK += st.kills;
 \t}
-\treturn best;
+\tif (!any) return null;
+\treturn {
+\t\tplayer = host,
+\t\tciKills = totCi,
+\t\tsiKills = totSi,
+\t\thiKills = totHi,
+\t\tkills = totK,
+\t};
 };
 
 ::AAA_DmgHud.ReadHudPropInt <- function(gr, propName, idx)
@@ -2702,6 +2879,383 @@ __RING_ENTRIES__
 \treturn format("普感%d 特感%d 高危%d", ci, si, hi);
 };
 
+::AAA_DmgHud.ReportHudConflict <- function(slotId, extName = "")
+{
+\tlocal self = ::AAA_DmgHud;
+\tself._hudConflictSlot = slotId;
+\tself._hudConflictName = extName;
+\tif (self._hudConflictNotified) return;
+\tself._hudConflictNotified = true;
+\tlocal isCn = (self.CFG.menu_lang == "cn");
+\tlocal msg = isCn
+\t\t? format("[伤害HUD] 检测到其他脚本 HUD 占用了冲突槽位 (slot %d); 如需与排行榜/计分板 HUD 共存，输入 !dh 关闭「底部三色计数栏」即可同时保留对方 HUD + 3D飘字 + 准星命中 X!", slotId)
+\t\t: format("[DmgHUD] Another VScript HUD uses slot %d. To coexist (keep their HUD + 3D Damage + Hitmarker X), type !dh and disable Bottom Kill HUD!", slotId);
+\tlocal humans = self.GetAllHumanSurvivors();
+\tforeach (p in humans)
+\t{
+\t\tClientPrint(p, 5, msg);
+\t}
+\tprintl("[AAA_DmgHud] HUDSetLayout conflict detected on slot " + slotId + " (" + extName + ")");
+};
+
+::AAA_DmgHud.ReportHudAutoYield <- function(slotId, extName = "")
+{
+\tlocal self = ::AAA_DmgHud;
+\tself._hudConflictSlot = slotId;
+\tself._hudConflictName = extName;
+\tif (self._autoYieldNotified) return;
+\tlocal humans = self.GetAllHumanSurvivors();
+\tif (humans.len() == 0)
+\t{
+\t\tprintl("[AAA_DmgHud] Auto-yielded Bottom Kill HUD for external HUD on slot " + slotId + " (" + extName + ") [deferred chat notice]");
+\t\treturn;
+\t}
+\tself._autoYieldNotified = true;
+\tlocal isCn = (self.CFG.menu_lang == "cn");
+\tlocal cW = format("%c", 1);
+\tlocal cO = format("%c", 4);
+\tlocal msg = isCn
+\t\t? (cO + "[伤害HUD] " + cW + "检测到其他脚本 HUD，底部计数栏已自动让位以共存 (3D飘字/血环/准星X正常)；输入 " + cO + "!dh 7" + cW + " 可强制切回并永久保存。")
+\t\t: (cO + "[DmgHUD] " + cW + "External VScript HUD detected; Bottom Kill HUD auto-yielded (3D Damage / Hitmarker X stay active). Type " + cO + "!dh 7" + cW + " to switch back & save.");
+\tforeach (p in humans)
+\t{
+\t\tClientPrint(p, 3, msg);
+\t}
+\tprintl("[AAA_DmgHud] Auto-yielded Bottom Kill HUD for external HUD on slot " + slotId + " (" + extName + ")");
+};
+
+::AAA_DmgHud.CallNativeHudPlace <- function(slot, x, y, w, h)
+{
+\tlocal self = ::AAA_DmgHud;
+\tself.EnsureHudProxyHook();
+\tlocal rt = getroottable();
+\tlocal fn = self._origHudPlace;
+\tif (fn == null && ("HUDPlace" in rt) && rt.HUDPlace != self.WrappedHudPlace)
+\t{
+\t\tfn = rt.HUDPlace;
+\t}
+\tif (fn == null) return false;
+\tself._inInternalHudPlace = true;
+\tlocal ok = false;
+\ttry
+\t{
+\t\tfn.call(rt, slot, x, y, w, h);
+\t\tok = true;
+\t}
+\tcatch (e) {}
+\tself._inInternalHudPlace = false;
+\treturn ok;
+};
+
+::AAA_DmgHud.WrappedHudPlace <- function(slot, x, y, w, h)
+{
+\tlocal self = ::AAA_DmgHud;
+\tlocal rt = getroottable();
+\tlocal orig = self._origHudPlace;
+\tif (orig == null) return;
+\tif (self._inInternalHudPlace) return orig.call(rt, slot, x, y, w, h);
+\t// Generic recorder: remember ANY external mod's slot coordinates so yielding restores them 100%
+\tself._extHudPlace[slot] <- [x, y, w, h];
+\tself._lastExtHudTime = Time();
+\tif (slot in self._ownActiveSlots) return;
+\tself._inInternalHudPlace = true;
+\tlocal res = null;
+\ttry { res = orig.call(rt, slot, x, y, w, h); } catch (e0) {}
+\tself._inInternalHudPlace = false;
+\treturn res;
+};
+
+::AAA_DmgHud.ClearOwnSlotTextNetProps <- function(gr, activeSlots)
+{
+\tif (gr == null || !gr.IsValid()) return;
+\tforeach (s, _ in activeSlots)
+\t{
+\t\tif (s <= 0) continue;
+\t\ttry { NetProps.SetPropStringArray(gr, "terror_gamerules_data.m_szScriptedHUDStringSet", "", s); } catch (e1) {}
+\t}
+};
+
+::AAA_DmgHud.StripNobgOnKillSlots <- function(fieldsTbl)
+{
+\tlocal self = ::AAA_DmgHud;
+\tif (fieldsTbl == null || typeof(fieldsTbl) != "table") return;
+\t// Valve CHudScriptedMode::OffsetElemPos skips moving/resizing ElemXXIm whenever HUD_FLAG_NOBG
+\t// (0x40) is set, causing permanent ElemXXData vs ElemXXIm coordinate/width desync.
+\t// On our 13 slots (1..10, 12..14), ElemXXIm is GPU-blanked to a transparent frame when Kill HUD
+\t// is OFF (cl_ideal_spec_mode >= 5.0), so clearing 0x40 keeps ElemXXData & ElemXXIm in 100%
+\t// permanent lockstep while preserving untouched vanilla Slot 0 (Elem00) NOBG behavior.
+\tlocal flagNobg = self.ResolveHudConst("HUD_FLAG_NOBG", 0x40);
+\tlocal killSlotSet = {};
+\tforeach (ks in self.GetHudSlotIds()) killSlotSet[ks] <- true;
+\tforeach (_, f in fieldsTbl)
+\t{
+\t\tif (f == null || typeof(f) != "table" || !("slot" in f)) continue;
+\t\tif (!(f.slot in killSlotSet)) continue;
+\t\tif (("flags" in f) && (f.flags & flagNobg) != 0)
+\t\t{
+\t\t\tf.flags = f.flags & (~flagNobg);
+\t\t}
+\t}
+};
+
+::AAA_DmgHud.ReapplyExternalHudPlacements <- function()
+{
+\tlocal self = ::AAA_DmgHud;
+\tforeach (s, coords in self._extHudPlace)
+\t{
+\t\tif (s in self._ownActiveSlots) continue;
+\t\tif (!(s in self._extHudFields)) continue;
+\t\tif (coords == null || coords.len() < 4) continue;
+\t\tself.CallNativeHudPlace(s, coords[0], coords[1], coords[2], coords[3]);
+\t}
+};
+
+::AAA_DmgHud.ReapplyOwnHudPlacement <- function()
+{
+\tlocal self = ::AAA_DmgHud;
+\tif (self._hudSuppressed) return;
+\tlocal rt = getroottable();
+\tif (!("HUDPlace" in rt)) return;
+\tlocal slotHm = self.ResolveHudConst("HUD_SCORE_1", 11);
+\tif (self.CFG.hud_enabled && !self._autoYieldHud && self._lastPlaceCi != "")
+\t{
+\t\ttry { self.ApplyHudPositions(self._lastPlaceCi, self._lastPlaceSi, self._lastPlaceHi); } catch (e1) {}
+\t}
+\tif (self._lastPlaceHm)
+\t{
+\t\tself.CallNativeHudPlace(slotHm, 277.001 / 640.0, 197.001 / 480.0, 86.001 / 640.0, 86.001 / 480.0);
+\t}
+};
+
+::AAA_DmgHud.BuildMergedHudFields <- function(ownFields, ownActiveSlots)
+{
+\tlocal self = ::AAA_DmgHud;
+\tlocal merged = {};
+\tlocal claimedSlots = {};
+\tforeach (k, f in ownFields)
+\t{
+\t\tlocal s = ("slot" in f) ? f.slot : -1;
+\t\tif ((s in ownActiveSlots) || !(s in self._extHudFields))
+\t\t{
+\t\t\tmerged[k] <- f;
+\t\t\tif (s >= 0) claimedSlots[s] <- true;
+\t\t}
+\t}
+\tforeach (s, rec in self._extHudFields)
+\t{
+\t\tif (s in ownActiveSlots) continue;
+\t\tif (s in claimedSlots) continue;
+\t\tlocal ek = rec.key;
+\t\tif (ek in merged) ek = "ext_s" + s;
+\t\tmerged[ek] <- rec.field;
+\t\tclaimedSlots[s] <- true;
+\t}
+\tself.StripNobgOnKillSlots(merged);
+\treturn merged;
+};
+
+::AAA_DmgHud.CallNativeHudSetLayout <- function(fieldsTbl)
+{
+\tlocal self = ::AAA_DmgHud;
+\tself.EnsureHudProxyHook();
+\tlocal rt = getroottable();
+\tlocal fn = self._origHudSetLayout;
+\tif (fn == null && ("HUDSetLayout" in rt) && rt.HUDSetLayout != self.WrappedHudSetLayout)
+\t{
+\t\tfn = rt.HUDSetLayout;
+\t}
+\tif (fn == null) return false;
+\tself._inInternalHudApply = true;
+\tlocal ok = false;
+\ttry
+\t{
+\t\tfn.call(rt, { Fields = fieldsTbl });
+\t\tok = true;
+\t}
+\tcatch (e)
+\t{
+\t\tself._hudErr = "" + e;
+\t}
+\tself._inInternalHudApply = false;
+\treturn ok;
+};
+
+::AAA_DmgHud.WrappedHudSetLayout <- function(tbl)
+{
+\tlocal self = ::AAA_DmgHud;
+\tlocal rt = getroottable();
+\tlocal orig = self._origHudSetLayout;
+\tif (orig == null) return;
+\tif (self._inInternalHudApply) return orig.call(rt, tbl);
+\tif (tbl == null || typeof(tbl) != "table" || !("Fields" in tbl) || typeof(tbl.Fields) != "table")
+\t{
+\t\treturn orig.call(rt, tbl);
+\t}
+\tlocal extFields = tbl.Fields;
+\tself.StripNobgOnKillSlots(extFields);
+\tlocal newExt = {};
+\tlocal killSlotSet = {};
+\tforeach (ks in self.GetHudSlotIds()) killSlotSet[ks] <- true;
+\tlocal slotHm = self.ResolveHudConst("HUD_SCORE_1", 11);
+\tlocal flagNotVis = self.ResolveHudConst("HUD_FLAG_NOTVISIBLE", 0x4000);
+\tlocal killConflictCount = 0;
+\tlocal firstKillSlot = -1;
+\tlocal firstKillName = "";
+\tlocal hmConflict = false;
+\tlocal hmConflictName = "";
+\tforeach (k, f in extFields)
+\t{
+\t\tif (f == null || typeof(f) != "table" || !("slot" in f)) continue;
+\t\tlocal s = f.slot;
+\t\tlocal fFlags = ("flags" in f) ? f.flags : 0;
+\t\tlocal isHidden = ((fFlags & flagNotVis) != 0);
+\t\tlocal hasContent = ("datafunc" in f) || ("special" in f) || (("dataval" in f) && f.dataval != null && ("" + f.dataval) != "");
+\t\tif (!isHidden)
+\t\t{
+\t\t\t// Always preserve live external field refs so yielding restores them cleanly mid-game
+\t\t\tnewExt[s] <- { key = ("" + k), field = f };
+\t\t\tif (s in killSlotSet)
+\t\t\t{
+\t\t\t\tkillConflictCount += 1;
+\t\t\t\tif (firstKillSlot < 0)
+\t\t\t\t{
+\t\t\t\t\tfirstKillSlot = s;
+\t\t\t\t\tfirstKillName = ("name" in f && f.name != null) ? ("" + f.name) : ("" + k);
+\t\t\t\t}
+\t\t\t}
+\t\t\telse if (s == slotHm && hasContent)
+\t\t\t{
+\t\t\t\thmConflict = true;
+\t\t\t\thmConflictName = ("name" in f && f.name != null) ? ("" + f.name) : ("" + k);
+\t\t\t}
+\t\t}
+\t}
+\tlocal prevKillConflict = self._extHasKillConflict;
+\tself._extHudFields = newExt;
+\tself._extHasKillConflict = (killConflictCount > 0);
+\tself._lastExtHudTime = Time();
+
+\t// Smart Auto-Yield: if any external VScript HUD actively uses Kill HUD slots (1..10, 12..14),
+\t// automatically yield our Bottom Kill HUD (without modifying saved prefs!) so BOTH their HUD
+\t// and our 3D Damage + Hitmarker X (slot 11) + SFX work out-of-the-box with zero troubleshooting.
+\t// If the external HUD later clears/disables itself (killConflictCount == 0), auto-restore ours!
+\tlocal yieldChanged = false;
+\tif (killConflictCount > 0)
+\t{
+\t\tif (self.CFG.hud_enabled && !self._userForcedHud)
+\t\t{
+\t\t\tif (!self._autoYieldHud)
+\t\t\t{
+\t\t\t\tself._autoYieldHud = true;
+\t\t\t\tyieldChanged = true;
+\t\t\t}
+\t\t\tself.SyncHudHidden(true);
+\t\t\tself.ReportHudAutoYield(firstKillSlot, firstKillName);
+\t\t}
+\t\telse if (self.CFG.hud_enabled && self._userForcedHud && !self._autoYieldNotified && !self.CFG.hud_force)
+\t\t{
+\t\t\tself.ReportHudConflict(firstKillSlot, firstKillName);
+\t\t}
+\t}
+\telse if (self._autoYieldHud)
+\t{
+\t\tself._autoYieldHud = false;
+\t\tyieldChanged = true;
+\t}
+\telse if (prevKillConflict && self._userForcedHud)
+\t{
+\t\tyieldChanged = true;
+\t}
+
+\tif (hmConflict && (slotHm in self._ownActiveSlots))
+\t{
+\t\tself.ReportHudConflict(slotHm, hmConflictName);
+\t}
+
+\tif (self._ownHudFields.len() == 0)
+\t{
+\t\tself._inInternalHudApply = true;
+\t\tlocal res = null;
+\t\ttry { res = orig.call(rt, tbl); } catch (e0) {}
+\t\tself._inInternalHudApply = false;
+\t\treturn res;
+\t}
+\tif (yieldChanged)
+\t{
+\t\tself.UpdateScriptedHud(true);
+\t\treturn;
+\t}
+\tlocal merged = self.BuildMergedHudFields(self._ownHudFields, self._ownActiveSlots);
+\tif (self.CallNativeHudSetLayout(merged))
+\t{
+\t\tself.ClearOwnSlotTextNetProps(Entities.FindByClassname(null, "terror_gamerules"), self._ownActiveSlots);
+\t\tself.ReapplyExternalHudPlacements();
+\t\tself.ReapplyOwnHudPlacement();
+\t}
+};
+
+::AAA_DmgHud.EnsureHudProxyHook <- function()
+{
+\tlocal self = ::AAA_DmgHud;
+\tlocal rt = getroottable();
+\tif (!("HUDSetLayout" in rt)) return false;
+\tif (rt.HUDSetLayout != self.WrappedHudSetLayout)
+\t{
+\t\tif (self._origHudSetLayout == null) self._origHudSetLayout = rt.HUDSetLayout;
+\t\trt.HUDSetLayout <- self.WrappedHudSetLayout;
+\t}
+\tif ("HUDPlace" in rt && rt.HUDPlace != self.WrappedHudPlace)
+\t{
+\t\tif (self._origHudPlace == null) self._origHudPlace = rt.HUDPlace;
+\t\trt.HUDPlace <- self.WrappedHudPlace;
+\t}
+\tif ("DirectorScript" in rt && typeof(rt.DirectorScript) == "table")
+\t{
+\t\tif (("HUDSetLayout" in rt.DirectorScript) && rt.DirectorScript.HUDSetLayout != self.WrappedHudSetLayout)
+\t\t{
+\t\t\trt.DirectorScript.HUDSetLayout <- self.WrappedHudSetLayout;
+\t\t}
+\t\tif (("HUDPlace" in rt.DirectorScript) && rt.DirectorScript.HUDPlace != self.WrappedHudPlace)
+\t\t{
+\t\t\trt.DirectorScript.HUDPlace <- self.WrappedHudPlace;
+\t\t}
+\t}
+\treturn true;
+};
+
+::AAA_DmgHud.CheckExternalHudOverwrite <- function()
+{
+\tlocal self = ::AAA_DmgHud;
+\tif (self._hudConflictNotified || self._hudSuppressed || !self._hudPrimed) return;
+\tif (self._hudLastKey == "" || self._hudLastKey == "intro" || self._hudLastKey == "off") return;
+\tif ((Time() - self._roundStartTime) < 3.5) return;
+\tlocal gr = Entities.FindByClassname(null, "terror_gamerules");
+\tif (gr == null || !gr.IsValid()) return;
+\tlocal flagNotVis = self.ResolveHudConst("HUD_FLAG_NOTVISIBLE", 0x4000);
+\tlocal flagTeamSurv = self.ResolveHudConst("HUD_FLAG_TEAM_SURVIVORS", 0x400);
+\tlocal rt = getroottable();
+\tlocal hmVis = ("AAA_Hitmarker" in rt) && ("CFG" in rt.AAA_Hitmarker) && rt.AAA_Hitmarker.CFG.enabled && rt.AAA_Hitmarker.CFG.enable_visual;
+\tlocal slotHm = self.ResolveHudConst("HUD_SCORE_1", 11);
+\tif (hmVis)
+\t{
+\t\tlocal fHm = self.ReadHudPropInt(gr, "m_iScriptedHUDFlags", slotHm);
+\t\tif (fHm >= 0 && ((fHm & flagTeamSurv) == 0 || (fHm & flagNotVis) != 0))
+\t\t{
+\t\t\tself.ReportHudConflict(slotHm, "HudScriptedMode");
+\t\t\treturn;
+\t\t}
+\t}
+\tif (self.CFG.hud_enabled && !self._autoYieldHud)
+\t{
+\t\tlocal slot1 = self.ResolveHudConst("HUD_LEFT_BOT", 1);
+\t\tlocal f1 = self.ReadHudPropInt(gr, "m_iScriptedHUDFlags", slot1);
+\t\tif (f1 >= 0 && ((f1 & flagTeamSurv) == 0 || (f1 & flagNotVis) != 0))
+\t\t{
+\t\t\tself.ReportHudConflict(slot1, "HudScriptedMode");
+\t\t}
+\t}
+};
+
 ::AAA_DmgHud.UpdateScriptedHud <- function(forceApply = false)
 {
 \tlocal self = ::AAA_DmgHud;
@@ -2711,37 +3265,39 @@ __RING_ENTRIES__
 \t\tself._hudErr = "missing_HUDSetLayout_or_HUDPlace";
 \t\treturn;
 \t}
+\tself.EnsureHudProxyHook();
 
 \t// Server registers HUD_* constants in ::DirectorScript rather than root table ::
 \tlocal slots = self.GetHudSlotIds();
-\tlocal slotHm = self.ResolveHudConst("HUD_LEFT_TOP", 0);
+\tlocal slot0 = self.ResolveHudConst("HUD_LEFT_TOP", 0);
+\tlocal slotHm = self.ResolveHudConst("HUD_SCORE_1", 11);
 \tlocal flagNotVis = self.ResolveHudConst("HUD_FLAG_NOTVISIBLE", 0x4000);
 \tlocal flagTeamSurv = self.ResolveHudConst("HUD_FLAG_TEAM_SURVIVORS", 0x400);
+\tlocal flagNobg = self.ResolveHudConst("HUD_FLAG_NOBG", 0x40);
 
 \tlocal gr = Entities.FindByClassname(null, "terror_gamerules");
 \tlocal introHide = self.IsIntroCameraActive(gr);
 \tlocal wasSuppressed = self._hudSuppressed;
+\tlocal effectiveHudOn = self.CFG.hud_enabled && !self._autoYieldHud;
 \tif (introHide)
 \t{
 \t\tself._hudSuppressed = true;
-\t\tif (self.CFG.hud_enabled && !self._hudPrimed)
-\t\t{
-\t\t\tlocal stPre = self.GetHudPrimaryState();
-\t\t\tlocal preCi = (stPre != null) ? stPre.ciKills : 0;
-\t\t\tlocal preSi = (stPre != null) ? stPre.siKills : 0;
-\t\t\tlocal preHi = (stPre != null && ("hiKills" in stPre)) ? stPre.hiKills : 0;
-\t\t\tself.SyncHudConVars(preCi, preSi, preHi, true);
-\t\t}
 \t\tif (forceApply || self._hudLastKey != "intro")
 \t\t{
+\t\t\tself.SyncHudHidden();
 \t\t\tlocal hideIntro = {};
-\t\t\thideIntro["e00"] <- { slot = slotHm, dataval = "", flags = flagNotVis, name = "aaa_hm_e00" };
+\t\t\thideIntro["e11"] <- { slot = slotHm, dataval = "", flags = flagNotVis, name = "aaa_hm_e11" };
 \t\t\tfor (local k = 0; k < 13; k += 1)
 \t\t\t{
-\t\t\t\thideIntro[format("e%02d", k + 2)] <- { slot = slots[k], dataval = "", flags = flagNotVis, name = format("aaa_dmg_e%02d", k + 2) };
+\t\t\t\thideIntro[format("k%02d", k + 1)] <- { slot = slots[k], dataval = "", flags = flagNotVis, name = format("aaa_dmg_k%02d", k + 1) };
 \t\t\t}
-\t\t\ttry { HUDSetLayout({ Fields = hideIntro }); } catch (eIntro) { self._hudErr = "" + eIntro; }
-\t\t\tif (self._forcedChallenge && gr != null && gr.IsValid())
+\t\t\tself._ownHudFields = hideIntro;
+\t\t\tself._ownActiveSlots = {};
+\t\t\tself._lastPlaceHm = false;
+\t\t\tlocal mergedIntro = self.BuildMergedHudFields(hideIntro, self._ownActiveSlots);
+\t\t\tself.CallNativeHudSetLayout(mergedIntro);
+\t\t\tself.ReapplyExternalHudPlacements();
+\t\t\tif (self._forcedChallenge && self._extHudFields.len() == 0 && gr != null && gr.IsValid())
 \t\t\t{
 \t\t\t\tself.WriteChallengeFlag(gr, 0);
 \t\t\t\tself._forcedChallenge = false;
@@ -2754,34 +3310,42 @@ __RING_ENTRIES__
 \tself._hudSuppressed = false;
 \tif (wasSuppressed) forceApply = true;
 \tlocal hmVis = ("AAA_Hitmarker" in rt) && ("CFG" in rt.AAA_Hitmarker) && rt.AAA_Hitmarker.CFG.enabled && rt.AAA_Hitmarker.CFG.enable_visual;
-\tif (!self.CFG.hud_enabled)
+\tif (!effectiveHudOn)
 \t{
-\t\tlocal offKey = hmVis ? "off_hm" : "off";
+\t\tlocal offKey = (self._autoYieldHud ? "yield_" : "off_") + (hmVis ? "hm" : "0");
 \t\tif (forceApply || self._hudLastKey != offKey)
 \t\t{
+\t\t\tself.SyncHudHidden(forceApply);
 \t\t\tlocal hideFields = {};
-\t\t\thideFields["e00"] <- { slot = slotHm, dataval = "", flags = hmVis ? flagTeamSurv : flagNotVis, name = "aaa_hm_e00" };
+\t\t\tlocal activeOff = {};
+\t\t\thideFields["e11"] <- { slot = slotHm, dataval = hmVis ? " " : "", flags = hmVis ? flagTeamSurv : flagNotVis, name = "aaa_hm_e11" };
+\t\t\tif (hmVis) activeOff[slotHm] <- true;
 \t\t\tfor (local k = 0; k < 13; k += 1)
 \t\t\t{
-\t\t\t\thideFields[format("e%02d", k + 2)] <- { slot = slots[k], dataval = "", flags = flagNotVis, name = format("aaa_dmg_e%02d", k + 2) };
+\t\t\t\thideFields[format("k%02d", k + 1)] <- { slot = slots[k], dataval = "", flags = flagNotVis, name = format("aaa_dmg_k%02d", k + 1) };
 \t\t\t}
-\t\t\ttry
+\t\t\tself._ownHudFields = hideFields;
+\t\t\tself._ownActiveSlots = activeOff;
+\t\t\tself._lastPlaceCi = "";
+\t\t\tself._lastPlaceHm = hmVis;
+\t\t\tlocal mergedOff = self.BuildMergedHudFields(hideFields, activeOff);
+\t\t\tif (self.CallNativeHudSetLayout(mergedOff))
 \t\t\t{
-\t\t\t\tHUDSetLayout({ Fields = hideFields });
+\t\t\t\tself.ClearOwnSlotTextNetProps(gr, activeOff);
+\t\t\t\tself.ReapplyExternalHudPlacements();
 \t\t\t\tif (hmVis)
 \t\t\t\t{
-\t\t\t\t\tHUDPlace(slotHm, 277.001 / 640.0, 197.001 / 480.0, 86.001 / 640.0, 86.001 / 480.0);
+\t\t\t\t\tself.CallNativeHudPlace(slotHm, 277.001 / 640.0, 197.001 / 480.0, 86.001 / 640.0, 86.001 / 480.0);
 \t\t\t\t}
 \t\t\t}
-\t\t\tcatch (e) { self._hudErr = "" + e; }
-\t\t\tif (hmVis)
+\t\t\tif (hmVis || self._extHudFields.len() > 0)
 \t\t\t{
 \t\t\t\tif (gr != null && gr.IsValid() && self.ReadChallengeFlag(gr) == 0)
 \t\t\t\t{
 \t\t\t\t\tif (self.WriteChallengeFlag(gr, 1)) self._forcedChallenge = true;
 \t\t\t\t}
 \t\t\t}
-\t\t\telse if (self._forcedChallenge && gr != null && gr.IsValid())
+\t\t\telse if (self._forcedChallenge && self._extHudFields.len() == 0 && gr != null && gr.IsValid())
 \t\t\t{
 \t\t\t\tself.WriteChallengeFlag(gr, 0);
 \t\t\t\tself._forcedChallenge = false;
@@ -2799,7 +3363,7 @@ __RING_ENTRIES__
 \tlocal ciVal = rawCi < 0 ? 0 : (rawCi > __HUD_CI_MAX__ ? __HUD_CI_MAX__ : rawCi);
 \tlocal siVal = rawSi < 0 ? 0 : (rawSi > __HUD_SI_MAX__ ? __HUD_SI_MAX__ : rawSi);
 \tlocal hiVal = rawHi < 0 ? 0 : (rawHi > __HUD_HI_MAX__ ? __HUD_HI_MAX__ : rawHi);
-\tlocal synced = self.SyncHudConVars(ciVal, siVal, hiVal, (forceApply && !self._hudPrimed) || wasSuppressed);
+\tlocal synced = self.SyncHudConVars(ciVal, siVal, hiVal, (forceApply && !self._hudPrimed) || self._hudBlanked || wasSuppressed);
 \tif (!synced) return;
 \tif ((self._hudLastKey == "" || self._hudLastKey == "intro") && (Time() - self._hudPrimeTime) < 0.08)
 \t{
@@ -2822,12 +3386,22 @@ __RING_ENTRIES__
 \tlocal ciLen = ciStr.len();
 \tlocal siLen = siStr.len();
 \tlocal hiLen = hiStr.len();
-\tlocal lenKey = format("%s|%s|%d|%d|%d|%d|%d|1|%d", self.CFG.hud_pos, self.CFG.hud_scale, self.CFG.hud_off_x, self.CFG.hud_off_y, ciLen, siLen, hiLen, hmVis ? 1 : 0);
+\tlocal suppressExtAll = self._userForcedHud && self._extHasKillConflict;
+\tlocal lenKey = format("%s|%s|%d|%d|%d|%d|%d|1|%d|%d", self.CFG.hud_pos, self.CFG.hud_scale, self.CFG.hud_off_x, self.CFG.hud_off_y, ciLen, siLen, hiLen, hmVis ? 1 : 0, suppressExtAll ? 1 : 0);
 \tself._hudLastText = format("%d|%d|%d", ciVal, siVal, hiVal);
 \tif (!forceApply && lenKey == self._hudLastKey) return;
 
 \tlocal fields = {};
-\tfields["e00"] <- { slot = slotHm, dataval = "", flags = hmVis ? flagTeamSurv : flagNotVis, name = "aaa_hm_e00" };
+\tlocal activeSlots = {};
+\tfields["e11"] <- { slot = slotHm, dataval = hmVis ? " " : "", flags = hmVis ? flagTeamSurv : flagNotVis, name = "aaa_hm_e11" };
+\tif (hmVis) activeSlots[slotHm] <- true;
+\tif (suppressExtAll)
+\t{
+\t\t// Clean mutual swap: hide Slot 0 title/header only when swapping over a conflicting multi-slot HUD
+\t\t// (non-conflicting Slot 0 speedometers/timers have _extHasKillConflict == false and stay untouched).
+\t\tfields["e00"] <- { slot = slot0, dataval = "", flags = flagNotVis, name = "aaa_dmg_e00_hide" };
+\t\tactiveSlots[slot0] <- true;
+\t}
 \tlocal ciStartArr = 5 - ciLen;
 \tlocal siStartArr = 9 - siLen;
 \tlocal hiStartArr = 13 - hiLen;
@@ -2836,27 +3410,28 @@ __RING_ENTRIES__
 \t\tlocal isVis = (k == 0) || (k >= ciStartArr && k <= 4)
 \t\t\t|| (k == 5) || (k >= siStartArr && k <= 8)
 \t\t\t|| (k == 9) || (k >= hiStartArr && k <= 12);
-\t\tfields[format("e%02d", k + 2)] <- {
+\t\tactiveSlots[slots[k]] <- true;
+\t\tfields[format("k%02d", k + 1)] <- {
 \t\t\tslot = slots[k],
-\t\t\tdataval = "",
+\t\t\tdataval = isVis ? " " : "",
 \t\t\tflags = isVis ? flagTeamSurv : flagNotVis,
-\t\t\tname = format("aaa_dmg_e%02d", k + 2),
+\t\t\tname = format("aaa_dmg_k%02d", k + 1),
 \t\t};
 \t}
-\ttry
+\tself._ownHudFields = fields;
+\tself._ownActiveSlots = activeSlots;
+\tself._lastPlaceCi = ciStr;
+\tself._lastPlaceSi = siStr;
+\tself._lastPlaceHi = hiStr;
+\tself._lastPlaceHm = hmVis;
+\tlocal merged = self.BuildMergedHudFields(fields, activeSlots);
+\tif (self.CallNativeHudSetLayout(merged))
 \t{
-\t\tHUDSetLayout({ Fields = fields });
-\t\tself.ApplyHudPositions(ciStr, siStr, hiStr);
-\t\tif (hmVis)
-\t\t{
-\t\t\tHUDPlace(slotHm, 277.001 / 640.0, 197.001 / 480.0, 86.001 / 640.0, 86.001 / 480.0);
-\t\t}
+\t\tself.ClearOwnSlotTextNetProps(gr, activeSlots);
+\t\tself.ReapplyExternalHudPlacements();
+\t\tself.ReapplyOwnHudPlacement();
 \t\tself._hudLastKey = lenKey;
 \t\tself._hudErr = "";
-\t}
-\tcatch (e4)
-\t{
-\t\tself._hudErr = "" + e4;
 \t}
 };
 
@@ -2903,11 +3478,14 @@ __RING_ENTRIES__
 \treturn {
 \t\tv = 4,
 \t\tenabled = self.CFG.enabled,
+\t\tpopup_mode = self.NormalizePopupMode(self.CFG.popup_mode),
 \t\toutline = self.CFG.outline,
 \t\tsize_bias = self.CFG.size_bias,
-\t\tshow_common_dmg = true,
+\t\tshow_common_dmg = self.CFG.show_common_dmg,
+\t\tshow_si_dmg = self.CFG.show_si_dmg,
 \t\tshow_target_hp = self.CFG.show_target_hp,
 \t\thud_enabled = self.CFG.hud_enabled,
+\t\thud_force = self.CFG.hud_force,
 \t\thud_mode = self.CFG.hud_mode,
 \t\thud_pos = self.CFG.hud_pos,
 \t\thud_scale = self.CFG.hud_scale,
@@ -2930,11 +3508,16 @@ __RING_ENTRIES__
 \tif (typeof(prefs) != "table") return;
 \tlocal pv = ("v" in prefs) ? prefs.v.tointeger() : 3;
 \tif ("enabled" in prefs) self.CFG.enabled = prefs.enabled ? true : false;
+\tif (("popup_mode" in prefs) && (prefs.popup_mode == "all" || prefs.popup_mode == "kill" || prefs.popup_mode == "skull")) self.CFG.popup_mode = prefs.popup_mode;
 \tif (("outline" in prefs) && (prefs.outline in self.MODELS)) self.CFG.outline = prefs.outline;
 \tif ("size_bias" in prefs) self.CFG.size_bias = prefs.size_bias;
-\tself.CFG.show_common_dmg = true;
+\tif ("show_common_dmg" in prefs) self.CFG.show_common_dmg = prefs.show_common_dmg ? true : false;
+\tif ("show_si_dmg" in prefs) self.CFG.show_si_dmg = prefs.show_si_dmg ? true : false;
 \tif ("show_target_hp" in prefs) self.CFG.show_target_hp = prefs.show_target_hp ? true : false;
 \tif ("hud_enabled" in prefs) self.CFG.hud_enabled = prefs.hud_enabled ? true : false;
+\tif ("hud_force" in prefs) self.CFG.hud_force = prefs.hud_force ? true : false;
+\tself._userForcedHud = (self.CFG.hud_enabled && self.CFG.hud_force) ? true : false;
+\tif (self._userForcedHud) self._autoYieldHud = false;
 \tif (("hud_mode" in prefs) && prefs.hud_mode == "kills") self.CFG.hud_mode = "kills";
 \tif (("hud_pos" in prefs) && (prefs.hud_pos == "bot" || prefs.hud_pos == "low" || prefs.hud_pos == "top" || prefs.hud_pos == "tr" || prefs.hud_pos == "tl")) self.CFG.hud_pos = prefs.hud_pos;
 \tif (("hud_scale" in prefs) && (prefs.hud_scale == "720p" || prefs.hud_scale == "1080p" || prefs.hud_scale == "2k" || prefs.hud_scale == "4k" || prefs.hud_scale == "l" || prefs.hud_scale == "m" || prefs.hud_scale == "s" || prefs.hud_scale == "xs")) self.CFG.hud_scale = prefs.hud_scale;
@@ -2976,10 +3559,14 @@ __RING_ENTRIES__
 \tlocal hv = self.NormalizeAudioVol(self.CFG.hm_vol, 50);
 \tlocal uv = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
 \tlocal data = format(
-\t\t"v=4;enabled=%d;show_common_dmg=1;show_target_hp=%d;hud_enabled=%d;hud_pos=%s;hud_scale=%s;hud_off_x=%d;hud_off_y=%d;hud_step=%d;outline=%s;size_bias=%d;ignore_fire_dot=%d;menu_lang=%s;hm_enabled=%d;hm_sound=%d;hm_vol=%d;ui_sfx=%d;ui_vol=%d;",
+\t\t"v=4;enabled=%d;popup_mode=%s;show_common_dmg=%d;show_si_dmg=%d;show_target_hp=%d;hud_enabled=%d;hud_force=%d;hud_pos=%s;hud_scale=%s;hud_off_x=%d;hud_off_y=%d;hud_step=%d;outline=%s;size_bias=%d;ignore_fire_dot=%d;menu_lang=%s;hm_enabled=%d;hm_sound=%d;hm_vol=%d;ui_sfx=%d;ui_vol=%d;",
 \t\tself.CFG.enabled ? 1 : 0,
+\t\tself.NormalizePopupMode(self.CFG.popup_mode),
+\t\tself.CFG.show_common_dmg ? 1 : 0,
+\t\tself.CFG.show_si_dmg ? 1 : 0,
 \t\tself.CFG.show_target_hp ? 1 : 0,
 \t\tself.CFG.hud_enabled ? 1 : 0,
+\t\tself.CFG.hud_force ? 1 : 0,
 \t\tself.CFG.hud_pos,
 \t\tself.NormalizeHudScale(self.CFG.hud_scale),
 \t\tself.CFG.hud_off_x,
@@ -3014,7 +3601,7 @@ __RING_ENTRIES__
 \t\tif (eq == null || eq <= 0) continue;
 \t\tlocal k = strip(clean.slice(0, eq));
 \t\tlocal v = strip(clean.slice(eq + 1));
-\t\tif (k == "enabled" || k == "show_common_dmg" || k == "show_target_hp" || k == "hud_enabled" || k == "ignore_fire_dot" || k == "hm_enabled" || k == "hm_sound" || k == "ui_sfx")
+\t\tif (k == "enabled" || k == "show_common_dmg" || k == "show_si_dmg" || k == "show_target_hp" || k == "hud_enabled" || k == "hud_force" || k == "ignore_fire_dot" || k == "hm_enabled" || k == "hm_sound" || k == "ui_sfx")
 \t\t{
 \t\t\tprefs[k] <- (v == "1" || v == "true");
 \t\t}
@@ -3032,7 +3619,7 @@ __RING_ENTRIES__
 \t\t\ttry { iv = v.tointeger(); } catch (e3) { iv = 0; }
 \t\t\tprefs[k] <- iv;
 \t\t}
-\t\telse if (k == "hud_pos" || k == "hud_scale" || k == "outline" || k == "menu_lang")
+\t\telse if (k == "hud_pos" || k == "hud_scale" || k == "outline" || k == "popup_mode" || k == "menu_lang")
 \t\t{
 \t\t\tprefs[k] <- v;
 \t\t}
@@ -3128,8 +3715,14 @@ __RING_ENTRIES__
 ::AAA_DmgHud.EmitPopupBundle <- function(entIdx, player, st, dmg, isHs, isSpecialHit, killsCi, killsSi, killsHi, targetEnt, targetKey, targetDead, targetPos, showHp, hpPctOverride)
 {
 \tlocal self = ::AAA_DmgHud;
-\tif (!self.CFG.enabled) return;
+\tlocal anyKill = (killsCi > 0 || killsSi > 0 || killsHi > 0);
+\tif (!self.CFG.enabled)
+\t{
+\t\tif (anyKill) self.UpdateScriptedHud(false);
+\t\treturn;
+\t}
 
+\tlocal pMode = self.NormalizePopupMode(self.CFG.popup_mode);
 \tlocal isSpecialKill = (killsSi > 0 || killsHi > 0);
 \tlocal now = Time();
 \tlocal basis = self.GetCameraBasis(player);
@@ -3164,10 +3757,12 @@ __RING_ENTRIES__
 \tlocal unit = 16.06 * scaleIdx;
 \tlocal statsDirty = false;
 
-\t// 1) Floating Damage (-dmg): silky ease-out vertical stack (newest front-bottom, older glide up smoothly)
-\tif (dmg > 0)
+\t// 1) Floating Damage (-dmg): shown in "all" mode, independently filterable for Common vs SI/Boss
+\tlocal isSpecialTarget = (isSpecialHit || isSpecialKill || killsSi > 0 || killsHi > 0);
+\tif (dmg > 0 && pMode == "all")
 \t{
-\t\tif (self.CFG.show_common_dmg || isSpecialHit || isSpecialKill)
+\t\tlocal allowDmg = isSpecialTarget ? self.CFG.show_si_dmg : self.CFG.show_common_dmg;
+\t\tif (allowDmg)
 \t\t{
 \t\t\tlocal dmgCol = isHs ? self.CFG.col_red : self.CFG.col_white;
 \t\t\tlocal dmgPos = anchor + basis.right * (0.46 * unit) + basis.up * (0.48 * unit);
@@ -3178,37 +3773,52 @@ __RING_ENTRIES__
 \t\t}
 \t}
 
-\t// 2) Independent Per-Tier Rolling Kill Combos (zero cross-tier color or count pollution):
+\t// 2) Independent Per-Tier Kill Popups (zero cross-tier color or count pollution):
 \t//    Common Infected -> Green, Special Infected -> Yellow, Tank/Witch Boss -> Pink
+\t//    pMode: "all"/"kill" -> rolling "k+N", "skull" -> pure skull glyph "k" (zero digits)
 \tlocal killBatches = [];
 \tif (killsCi > 0)
 \t{
 \t\tst.comboCi = ((now - st.lastCiKillTime) <= self.CFG.combo_window) ? (st.comboCi + killsCi) : killsCi;
 \t\tst.lastCiKillTime = now;
-\t\tkillBatches.append({ text = "k+" + st.comboCi, col = self.CFG.col_green, punch = false });
+\t\tif (self.CFG.show_common_dmg)
+\t\t{
+\t\t\tkillBatches.append({ text = (pMode == "skull") ? "k" : ("k+" + st.comboCi), col = self.CFG.col_green, punch = false });
+\t\t}
+\t\tstatsDirty = true;
 \t}
 \tif (killsSi > 0)
 \t{
 \t\tst.comboSi = ((now - st.lastSiKillTime) <= self.CFG.combo_window) ? (st.comboSi + killsSi) : killsSi;
 \t\tst.lastSiKillTime = now;
-\t\tkillBatches.append({ text = "k+" + st.comboSi, col = self.CFG.col_yellow, punch = true });
+\t\tif (self.CFG.show_si_dmg)
+\t\t{
+\t\t\tkillBatches.append({ text = (pMode == "skull") ? "k" : ("k+" + st.comboSi), col = self.CFG.col_yellow, punch = true });
+\t\t}
+\t\tstatsDirty = true;
 \t}
 \tif (killsHi > 0)
 \t{
 \t\tst.comboHi = ((now - st.lastHiKillTime) <= self.CFG.combo_window) ? (st.comboHi + killsHi) : killsHi;
 \t\tst.lastHiKillTime = now;
-\t\tkillBatches.append({ text = "k+" + st.comboHi, col = self.CFG.col_pink, punch = true });
+\t\tif (self.CFG.show_si_dmg)
+\t\t{
+\t\t\tkillBatches.append({ text = (pMode == "skull") ? "k" : ("k+" + st.comboHi), col = self.CFG.col_pink, punch = true });
+\t\t}
+\t\tstatsDirty = true;
 \t}
 \tif (killBatches.len() > 0)
 \t{
-\t\tself.RetirePopupTag(entIdx, "combo");
+\t\tif (pMode != "skull") self.RetirePopupTag(entIdx, "combo");
+\t\tlocal kAlign = (pMode == "all") ? -1 : 0;
 \t\tfor (local kIdx = 0; kIdx < killBatches.len(); kIdx += 1)
 \t\t{
 \t\t\tlocal kb = killBatches[kIdx];
-\t\t\tlocal killPos = anchor - basis.right * (0.42 * unit) + basis.up * ((0.82 + kIdx * 0.92) * unit);
-\t\t\tself.SpawnFloatingNumber(entIdx, "combo", kb.text, killPos, basis.right, basis.up, scaleIdx, kb.col, self.CFG.dur_kill, 2.35 * unit, -1, kb.punch);
+\t\t\tlocal killPos = (pMode == "all")
+\t\t\t\t? (anchor - basis.right * (0.42 * unit) + basis.up * ((0.82 + kIdx * 0.92) * unit))
+\t\t\t\t: (anchor + basis.up * ((0.72 + kIdx * 0.92) * unit));
+\t\t\tself.SpawnFloatingNumber(entIdx, "combo", kb.text, killPos, basis.right, basis.up, scaleIdx, kb.col, self.CFG.dur_kill, 2.35 * unit, kAlign, kb.punch);
 \t\t}
-\t\tstatsDirty = true;
 \t}
 
 \t// 3) Circular Remaining HP Ring for SI / Tank / Witch below right lane (updated in-place when active)
@@ -3440,6 +4050,12 @@ __RING_ENTRIES__
 \tself._maxHpCache = {};
 \tself._killedBosses = {};
 \tself._killedBossHs = {};
+\tself._bossLastAttacker = {};
+\tself._propOwners = {};
+\tself._killedMeta = {};
+\tself._creditedKills = {};
+\tself._recentBlastSources = [];
+\tself._recentFireSources = [];
 \tself._lastAnonBossTime = -99.0;
 \tself._hudLastText = "";
 \tself._hudLastKey = "";
@@ -3462,14 +4078,42 @@ __RING_ENTRIES__
 \tself._roundStartTime = Time();
 \tself._uiSfxPrecached = false;
 \tself._uiSfxPrecachedVols = {};
+\tself._ownHudFields = {};
+\tself._ownActiveSlots = {};
+\tself._hudBlanked = false;
+\t// Preserve external HUD fields/placements if another mod's round_start fired earlier in this same tick!
+\tlocal keepRecentExt = ((Time() - self._lastExtHudTime) >= 0.0 && (Time() - self._lastExtHudTime) < 1.0);
+\tif (!keepRecentExt)
+\t{
+\t\tself._extHudFields = {};
+\t\tself._extHudPlace = {};
+\t\tself._extHasKillConflict = false;
+\t\tself._autoYieldHud = false;
+\t\tself._autoYieldNotified = false;
+\t}
+\tself._userForcedHud = (self.CFG.hud_enabled && self.CFG.hud_force) ? true : false;
+\tif (self._userForcedHud) self._autoYieldHud = false;
+\tself._hudConflictNotified = false;
+\tself._hudConflictSlot = -1;
+\tself._hudConflictName = "";
+\tself._lastPlaceCi = "";
+\tself._lastPlaceSi = "";
+\tself._lastPlaceHi = "";
+\tself._lastPlaceHm = false;
+\tself.EnsureHudProxyHook();
 \tself.PrecacheUiSfx();
 \tself.EnsureHitmarkerLoaded();
 \tself.ApplyHitmarkerPrefs();
 \tself.HydrateConnectedPlayers();
-\tself.UpdateScriptedHud(true);
+\t// Blank GPU skull/digit frames immediately at round_start (prevents 1-frame stretched flash
+\t// across chapter transitions before external HUD auto-yield settles at 0.25s).
+\tself.SyncHudHidden(true);
+\t// Defer initial UpdateScriptedHud by 0.25s so every other mod's round_start HUDPlace/HUDSetLayout
+\t// runs cleanly first (prevents painting Elem01..14 before external HUD auto-yield is detected on no-intro maps).
 \tself.EnsureHudGuard();
 \tself.ScheduleCode("::AAA_DmgHud.EnsureHitmarkerLoaded(); ::AAA_DmgHud.EnsureThinker(); ::AAA_DmgHud.EnsureWarmPool(16, 6); ::AAA_DmgHud.HydrateConnectedPlayers(); ::AAA_DmgHud.UpdateScriptedHud(true);", 0.25);
-\tself.ScheduleCode("::AAA_DmgHud.UpdateScriptedHud(true);", 1.50);
+\tself.ScheduleCode("::AAA_DmgHud.InstallUserCmdHook();", 0.50);
+\tself.ScheduleCode("::AAA_DmgHud.InstallUserCmdHook(); ::AAA_DmgHud.UpdateScriptedHud(true);", 1.60);
 };
 
 ::AAA_DmgHud.OnGameEvent_round_start_post_nav <- function(params)
@@ -3478,13 +4122,13 @@ __RING_ENTRIES__
 \tself.InitCampaignFromSave();
 \tself.HydrateConnectedPlayers();
 \tself.EnsureThinker();
-\tself.UpdateScriptedHud(true);
+\tif ((Time() - self._roundStartTime) >= 0.22) self.UpdateScriptedHud(true);
 };
 
 ::AAA_DmgHud.OnGameEvent_round_freeze_end <- function(params)
 {
 \tlocal self = ::AAA_DmgHud;
-\tself.UpdateScriptedHud(true);
+\tif ((Time() - self._roundStartTime) >= 0.22) self.UpdateScriptedHud(true);
 };
 
 ::AAA_DmgHud.OnGameEvent_player_spawn <- function(params)
@@ -3494,13 +4138,31 @@ __RING_ENTRIES__
 \tlocal p = GetPlayerFromUserID(params.userid);
 \tif (!self.IsHumanSurvivor(p)) return;
 \tself.InitCampaignFromSave();
-\tlocal st = self.GetPlayerState(p);
+\tself.GetPlayerState(p);
 \tself.EnsureThinker();
-\tself.SyncHudConVars(st.ciKills, st.siKills, st.hiKills, true);
-\tself.UpdateScriptedHud(true);
+\tif ((Time() - self._roundStartTime) >= 0.22)
+\t{
+\t\tif (self.CFG.hud_enabled && !self._autoYieldHud && !self._hudSuppressed)
+\t\t{
+\t\t\tlocal stHud = self.GetHudPrimaryState();
+\t\t\tlocal hudCi = (stHud != null) ? stHud.ciKills : 0;
+\t\t\tlocal hudSi = (stHud != null) ? stHud.siKills : 0;
+\t\t\tlocal hudHi = (stHud != null && ("hiKills" in stHud)) ? stHud.hiKills : 0;
+\t\t\tself.SyncHudConVars(hudCi, hudSi, hudHi, true);
+\t\t}
+\t\telse
+\t\t{
+\t\t\tself.SyncHudHidden();
+\t\t}
+\t\tself.UpdateScriptedHud(true);
+\t}
 \tif (self._pool.len() < 12)
 \t{
-\t\tself.ScheduleCode("::AAA_DmgHud.EnsureWarmPool(16, 6); ::AAA_DmgHud.UpdateScriptedHud(true);", 0.2);
+\t\tself.ScheduleCode("::AAA_DmgHud.EnsureWarmPool(16, 6); ::AAA_DmgHud.UpdateScriptedHud(true);", 0.28);
+\t}
+\tif (self._autoYieldHud && !self._autoYieldNotified)
+\t{
+\t\tself.ScheduleCode("if (::AAA_DmgHud._autoYieldHud && !::AAA_DmgHud._autoYieldNotified) ::AAA_DmgHud.ReportHudAutoYield(::AAA_DmgHud._hudConflictSlot, ::AAA_DmgHud._hudConflictName);", 1.0);
 \t}
 };
 
@@ -3524,17 +4186,486 @@ __RING_ENTRIES__
 \treturn true;
 };
 
+::AAA_DmgHud.IsAnySurvivor <- function(ent)
+{
+\treturn (ent != null && ent.IsValid() && ent.IsPlayer() && ent.IsSurvivor());
+};
+
+::AAA_DmgHud.ClassifyExplosiveProp <- function(ent)
+{
+\tif (ent == null || !ent.IsValid()) return "";
+\tlocal cls = "";
+\ttry { cls = ent.GetClassname().tolower(); } catch (e1) {}
+\tlocal mdl = "";
+\ttry { mdl = NetProps.GetPropString(ent, "m_ModelName").tolower(); } catch (e2) {}
+\tif (cls == "prop_fuel_barrel" || cls == "weapon_gascan" || cls == "weapon_fireworkcrate"
+\t\t|| mdl.find("gascan") != null || mdl.find("gas_can") != null || mdl.find("firework") != null || mdl.find("fuel_barrel") != null)
+\t{
+\t\treturn "fire_blast";
+\t}
+\tif (cls == "weapon_propanetank" || cls == "weapon_oxygentank"
+\t\t|| mdl.find("propane") != null || mdl.find("oxygen") != null || mdl.find("explosive") != null)
+\t{
+\t\treturn "blast";
+\t}
+\treturn "";
+};
+
+::AAA_DmgHud.PushIndirectSource <- function(list, player, isBot, pos, maxAge)
+{
+\tif (player == null && !isBot) return;
+\tif (list.len() >= 8) list.remove(0);
+\tlist.append({ player = player, isBot = isBot, pos = pos, t = Time(), maxAge = maxAge });
+};
+
+::AAA_DmgHud.MatchIndirectSource <- function(list, victimPos, maxDist)
+{
+\tlocal self = ::AAA_DmgHud;
+\tlocal now = Time();
+\tlocal bestRec = null;
+\tlocal bestDist = 999999.0;
+\tfor (local i = list.len() - 1; i >= 0; i -= 1)
+\t{
+\t\tlocal rec = list[i];
+\t\tif ((now - rec.t) > rec.maxAge)
+\t\t{
+\t\t\tlist.remove(i);
+\t\t\tcontinue;
+\t\t}
+\t\tif (maxDist > 0.0 && victimPos != null && rec.pos != null)
+\t\t{
+\t\t\tlocal d = (victimPos - rec.pos).Length();
+\t\t\tif (d <= maxDist && d < bestDist)
+\t\t\t{
+\t\t\t\tbestDist = d;
+\t\t\t\tbestRec = rec;
+\t\t\t}
+\t\t}
+\t\telse if (bestRec == null)
+\t\t{
+\t\t\tbestRec = rec;
+\t\t}
+\t}
+\tif (bestRec == null) return null;
+\tif (bestRec.isBot) return "BOT";
+\tif (self.IsHumanSurvivor(bestRec.player)) return bestRec.player;
+\treturn null;
+};
+
+::AAA_DmgHud.ResolveEntityOwner <- function(entIdx, depth = 0)
+{
+\tlocal self = ::AAA_DmgHud;
+\tif (entIdx == null || entIdx <= 0 || depth > 2) return null;
+\tlocal now = Time();
+\tif (entIdx in self._propOwners)
+\t{
+\t\tlocal prec = self._propOwners[entIdx];
+\t\tif ((now - prec.t) <= 65.0)
+\t\t{
+\t\t\tif (prec.isBot) return "BOT";
+\t\t\tif (self.IsHumanSurvivor(prec.player)) return prec.player;
+\t\t}
+\t}
+\tlocal ent = EntIndexToHScript(entIdx);
+\tif (ent == null || !ent.IsValid()) return null;
+\tif (ent.IsPlayer())
+\t{
+\t\tif (self.IsHumanSurvivor(ent)) return ent;
+\t\tif (ent.IsSurvivor()) return "BOT";
+\t\treturn null;
+\t}
+\tlocal props = ["m_hThrower", "m_hAttacker", "m_hBreaker", "m_hPhysicsAttacker", "m_hOwnerEntity", "m_hPlayerOwner", "m_hOwner", "m_hLastAttacker", "m_hActivator", "m_hKiller"];
+\tforeach (pName in props)
+\t{
+\t\tlocal cand = null;
+\t\ttry { cand = NetProps.GetPropEntity(ent, pName); } catch (e1) {}
+\t\tif (cand == null || !cand.IsValid() || cand == ent) continue;
+\t\tif (self.IsHumanSurvivor(cand)) return cand;
+\t\tif (self.IsAnySurvivor(cand)) return "BOT";
+\t\tlocal sub = self.ResolveEntityOwner(cand.GetEntityIndex(), depth + 1);
+\t\tif (sub != null) return sub;
+\t}
+\tlocal own = null;
+\ttry { own = ent.GetOwnerEntity(); } catch (e2) {}
+\tif (own != null && own.IsValid() && own != ent)
+\t{
+\t\tif (self.IsHumanSurvivor(own)) return own;
+\t\tif (self.IsAnySurvivor(own)) return "BOT";
+\t\tlocal sub2 = self.ResolveEntityOwner(own.GetEntityIndex(), depth + 1);
+\t\tif (sub2 != null) return sub2;
+\t}
+\treturn null;
+};
+
+::AAA_DmgHud.RememberTargetAttacker <- function(entIdx, attacker, isFire = false)
+{
+\tlocal self = ::AAA_DmgHud;
+\tif (entIdx <= 0 || !self.IsAnySurvivor(attacker)) return;
+\tif (self._bossLastAttacker.len() > 128) self._bossLastAttacker = {};
+\tself._bossLastAttacker[entIdx] <- { attacker = attacker, isBot = !self.IsHumanSurvivor(attacker), t = Time(), fire = isFire };
+};
+
+::AAA_DmgHud.RegisterPropOwner <- function(entIdx, ent, kind, rawPlayer)
+{
+\tlocal self = ::AAA_DmgHud;
+\tif (entIdx <= 0 || kind == "") return;
+\tlocal pos = (ent != null && ent.IsValid()) ? ent.GetOrigin() : null;
+\tlocal owner = null;
+\tlocal isBot = false;
+\tif (self.IsHumanSurvivor(rawPlayer))
+\t{
+\t\towner = rawPlayer;
+\t}
+\telse if (self.IsAnySurvivor(rawPlayer))
+\t{
+\t\towner = rawPlayer;
+\t\tisBot = true;
+\t}
+\telse
+\t{
+\t\tlocal res = self.ResolveEntityOwner(entIdx, 0);
+\t\tif (res == "BOT") { isBot = true; }
+\t\telse if (self.IsHumanSurvivor(res)) { owner = res; }
+\t\telse
+\t\t{
+\t\t\t// Chain-reaction explosive prop triggered by nearby blast or fire
+\t\t\tlocal chain = self.MatchIndirectSource(self._recentBlastSources, pos, 540.0);
+\t\t\tif (chain == null) chain = self.MatchIndirectSource(self._recentFireSources, pos, 540.0);
+\t\t\tif (chain == "BOT") { isBot = true; }
+\t\t\telse if (self.IsHumanSurvivor(chain)) { owner = chain; }
+\t\t}
+\t}
+\tif (owner == null && !isBot) return;
+\tif (self._propOwners.len() > 64) self._propOwners = {};
+\tself._propOwners[entIdx] <- { player = owner, isBot = isBot, pos = pos, t = Time(), kind = kind };
+\tself.PushIndirectSource(self._recentBlastSources, owner, isBot, pos, 8.0);
+\tif (kind == "fire_blast")
+\t{
+\t\tself.PushIndirectSource(self._recentFireSources, owner, isBot, pos, 65.0);
+\t}
+};
+
+::AAA_DmgHud.ResolveIndirectKillAttacker <- function(rawAttacker, victimEnt, victimIdx, rawAtkEntIdx = 0, dmgType = 0, weapon = "", isBlast = false, isFire = false, isBoss = false)
+{
+\tlocal self = ::AAA_DmgHud;
+\tif (self.IsHumanSurvivor(rawAttacker)) return rawAttacker;
+\t// Never steal a real killing blow landed by a Survivor Bot
+\tif (self.IsAnySurvivor(rawAttacker)) return null;
+
+\tif (rawAtkEntIdx > 0)
+\t{
+\t\tlocal r0 = self.ResolveEntityOwner(rawAtkEntIdx, 0);
+\t\tif (r0 == "BOT") return null;
+\t\tif (self.IsHumanSurvivor(r0)) return r0;
+\t}
+
+\tlocal now = Time();
+\tif (victimIdx > 0 && (victimIdx in self._killedMeta))
+\t{
+\t\tlocal km = self._killedMeta[victimIdx];
+\t\tif ((now - km.t) <= 0.25)
+\t\t{
+\t\t\tdmgType = dmgType | km.bits;
+\t\t\tif ((km.bits & 0x40) != 0) isBlast = true;
+\t\t\tif (self.IsFireDotDamage(km.bits, weapon)) isFire = true;
+\t\t\tlocal r1 = self.ResolveEntityOwner(km.atk, 0);
+\t\t\tif (r1 == "BOT") return null;
+\t\t\tif (self.IsHumanSurvivor(r1)) return r1;
+\t\t\tlocal r2 = self.ResolveEntityOwner(km.inf, 0);
+\t\t\tif (r2 == "BOT") return null;
+\t\t\tif (self.IsHumanSurvivor(r2)) return r2;
+\t\t}
+\t}
+
+\tif (victimIdx > 0 && (victimIdx in self._bossLastAttacker))
+\t{
+\t\tlocal rec = self._bossLastAttacker[victimIdx];
+\t\tlocal maxAge = (isBoss || rec.fire) ? 65.0 : 12.0;
+\t\tif ((now - rec.t) <= maxAge)
+\t\t{
+\t\t\tif (rec.isBot) return null;
+\t\t\tif (self.IsHumanSurvivor(rec.attacker)) return rec.attacker;
+\t\t}
+\t}
+
+\t// Inspect attached entityflame owner/attacker NetProps
+\tlocal flame = null;
+\tif (victimEnt != null && victimEnt.IsValid())
+\t{
+\t\ttry { flame = NetProps.GetPropEntity(victimEnt, "m_hEffectEntity"); } catch (e1) {}
+\t\tif (flame != null && flame.IsValid())
+\t\t{
+\t\t\tisFire = true;
+\t\t\tlocal rf = self.ResolveEntityOwner(flame.GetEntityIndex(), 0);
+\t\t\tif (rf == "BOT") return null;
+\t\t\tif (self.IsHumanSurvivor(rf)) return rf;
+\t\t}
+\t\tif (!isFire)
+\t\t{
+\t\t\ttry { if ((NetProps.GetPropInt(victimEnt, "m_fFlags") & 0x08000000) != 0) isFire = true; } catch (e2) {}
+\t\t}
+\t}
+
+\tlocal vPos = (victimEnt != null && victimEnt.IsValid()) ? victimEnt.GetOrigin() : null;
+\tif (isBlast || ((dmgType & 0x40) != 0))
+\t{
+\t\tlocal rb = self.MatchIndirectSource(self._recentBlastSources, vPos, 680.0);
+\t\tif (rb == "BOT") return null;
+\t\tif (self.IsHumanSurvivor(rb)) return rb;
+\t}
+\tif (isFire || self.IsFireDotDamage(dmgType, weapon))
+\t{
+\t\tlocal rf2 = self.MatchIndirectSource(self._recentFireSources, vPos, isBoss ? 0.0 : 900.0);
+\t\tif (rf2 == "BOT") return null;
+\t\tif (self.IsHumanSurvivor(rf2)) return rf2;
+\t}
+\treturn null;
+};
+
+::AAA_DmgHud.OnGameEvent_break_prop <- function(params)
+{
+\tlocal self = ::AAA_DmgHud;
+\tlocal entIdx = ("entindex" in params) ? params.entindex : -1;
+\tif (entIdx <= 0) return;
+\tlocal ent = EntIndexToHScript(entIdx);
+\tlocal kind = self.ClassifyExplosiveProp(ent);
+\tif (kind == "") return;
+\tlocal p = ("userid" in params && params.userid != null && params.userid > 0) ? GetPlayerFromUserID(params.userid) : null;
+\tself.RegisterPropOwner(entIdx, ent, kind, p);
+};
+
+::AAA_DmgHud.OnGameEvent_break_breakable <- function(params)
+{
+\t::AAA_DmgHud.OnGameEvent_break_prop(params);
+};
+
+::AAA_DmgHud.OnGameEvent_weapon_fire <- function(params)
+{
+\tlocal self = ::AAA_DmgHud;
+\tif (!("weapon" in params) || !("userid" in params)) return;
+\tlocal w = params.weapon;
+\tif (w != "pipe_bomb" && w != "molotov" && w != "grenade_launcher") return;
+\tlocal p = GetPlayerFromUserID(params.userid);
+\tif (!self.IsAnySurvivor(p)) return;
+\tlocal isBot = !self.IsHumanSurvivor(p);
+\tlocal pos = p.GetOrigin();
+\tif (w == "molotov")
+\t{
+\t\tself.PushIndirectSource(self._recentFireSources, p, isBot, pos, 65.0);
+\t}
+\telse if (w == "pipe_bomb")
+\t{
+\t\tself.PushIndirectSource(self._recentBlastSources, p, isBot, null, 12.0);
+\t}
+\telse if (w == "grenade_launcher")
+\t{
+\t\tself.PushIndirectSource(self._recentBlastSources, p, isBot, null, 6.0);
+\t}
+};
+
+::AAA_DmgHud.OnGameEvent_molotov_thrown <- function(params)
+{
+\tlocal self = ::AAA_DmgHud;
+\tif (!("userid" in params)) return;
+\tlocal p = GetPlayerFromUserID(params.userid);
+\tif (!self.IsAnySurvivor(p)) return;
+\tself.PushIndirectSource(self._recentFireSources, p, !self.IsHumanSurvivor(p), p.GetOrigin(), 65.0);
+};
+
+::AAA_DmgHud.OnGameEvent_hegrenade_detonate <- function(params)
+{
+\tlocal self = ::AAA_DmgHud;
+\tlocal detPos = ("x" in params && "y" in params && "z" in params) ? Vector(params.x, params.y, params.z) : null;
+\tlocal p = ("userid" in params && params.userid != null && params.userid > 0) ? GetPlayerFromUserID(params.userid) : null;
+\tlocal owner = null;
+\tlocal isBot = false;
+\tif (self.IsHumanSurvivor(p))
+\t{
+\t\towner = p;
+\t}
+\telse if (self.IsAnySurvivor(p))
+\t{
+\t\towner = p;
+\t\tisBot = true;
+\t}
+\telse if (detPos != null)
+\t{
+\t\tlocal chain = self.MatchIndirectSource(self._recentBlastSources, detPos, 540.0);
+\t\tif (chain == null) chain = self.MatchIndirectSource(self._recentFireSources, detPos, 540.0);
+\t\tif (chain == "BOT") { isBot = true; }
+\t\telse if (self.IsHumanSurvivor(chain)) { owner = chain; }
+\t}
+\tif (owner == null && !isBot) return;
+\tself.PushIndirectSource(self._recentBlastSources, owner, isBot, detPos, 6.0);
+\tif (detPos != null)
+\t{
+\t\tlocal isFireDet = (Entities.FindByClassnameWithin(null, "prop_fuel_barrel", detPos, 96.0) != null)
+\t\t\t|| (Entities.FindByClassnameWithin(null, "molotov_projectile", detPos, 96.0) != null)
+\t\t\t|| (Entities.FindByClassnameWithin(null, "inferno", detPos, 160.0) != null);
+\t\tif (isFireDet)
+\t\t{
+\t\t\tself.PushIndirectSource(self._recentFireSources, owner, isBot, detPos, 65.0);
+\t\t}
+\t}
+};
+
+::AAA_DmgHud.OnGameEvent_witch_harasser_set <- function(params)
+{
+\tlocal self = ::AAA_DmgHud;
+\tif (!("userid" in params) || !("witchid" in params)) return;
+\tlocal p = GetPlayerFromUserID(params.userid);
+\tlocal wIdx = params.witchid;
+\tif (wIdx > 0 && self.IsAnySurvivor(p))
+\t{
+\t\tself._hasWitchCached = true;
+\t\tself._witchScanTime = Time();
+\t\tself.RememberTargetAttacker(wIdx, p, false);
+\t}
+};
+
+::AAA_DmgHud.MarkKillCredited <- function(eid)
+{
+\tlocal self = ::AAA_DmgHud;
+\tif (eid <= 0) return;
+\tif (self._creditedKills.len() > 128) self._creditedKills = {};
+\tself._creditedKills[eid] <- Time();
+};
+
+::AAA_DmgHud.IsKillCredited <- function(eid, now)
+{
+\tlocal self = ::AAA_DmgHud;
+\treturn (eid > 0 && (eid in self._creditedKills) && (now - self._creditedKills[eid]) < 5.0);
+};
+
+::AAA_DmgHud.OnGameEvent_entity_killed <- function(params)
+{
+\tlocal self = ::AAA_DmgHud;
+\tlocal kIdx = ("entindex_killed" in params) ? params.entindex_killed : -1;
+\tif (kIdx <= 0) return;
+\tlocal atkIdx = ("entindex_attacker" in params) ? params.entindex_attacker : 0;
+\tlocal infIdx = ("entindex_inflictor" in params) ? params.entindex_inflictor : 0;
+\tlocal bits = ("damagebits" in params) ? params.damagebits : 0;
+\tlocal killedEnt = EntIndexToHScript(kIdx);
+\tif (killedEnt == null || !killedEnt.IsValid()) return;
+
+\t// 1) Explosive/fire prop destroyed (handles direct shots & chain-reaction explosions)
+\tlocal propKind = self.ClassifyExplosiveProp(killedEnt);
+\tif (propKind != "")
+\t{
+\t\tlocal pOwner = (atkIdx > 0) ? EntIndexToHScript(atkIdx) : null;
+\t\tself.RegisterPropOwner(kIdx, killedEnt, propKind, pOwner);
+\t\treturn;
+\t}
+
+\tlocal cls = "";
+\ttry { cls = killedEnt.GetClassname(); } catch (e1) {}
+\tlocal isPlayerVictim = killedEnt.IsPlayer();
+\tif (isPlayerVictim && killedEnt.IsSurvivor()) return;
+\tif (!isPlayerVictim && cls != "infected" && cls != "witch") return;
+
+\tlocal now = Time();
+\tif (self._killedMeta.len() > 128) self._killedMeta = {};
+\tself._killedMeta[kIdx] <- { atk = atkIdx, inf = infIdx, bits = bits, t = now };
+
+\t// 2) Fallback credit ONLY for non-player killers (props / explosions / flames) when
+\t//    entity_killed fires AFTER infected_death / player_death / witch_killed missed it
+\tlocal atkEnt = (atkIdx > 0) ? EntIndexToHScript(atkIdx) : null;
+\tif (atkEnt != null && atkEnt.IsValid() && atkEnt.IsPlayer()) return;
+\tif (self.IsKillCredited(kIdx, now)) return;
+\tif ((kIdx in self._killedBosses) && (now - self._killedBosses[kIdx]) < 5.0) return;
+
+\tlocal isWitch = (cls == "witch");
+\tlocal isTank = (isPlayerVictim && killedEnt.GetZombieType() == 8);
+\tlocal isBoss = (isWitch || isTank);
+\tlocal isBlast = ((bits & 0x40) != 0);
+\tlocal isFire = self.IsFireDotDamage(bits, "");
+\tlocal attacker = self.ResolveIndirectKillAttacker(null, killedEnt, kIdx, atkIdx, bits, "", isBlast, isFire, isBoss);
+\tif (!self.IsHumanSurvivor(attacker)) return;
+
+\tif (isBoss)
+\t{
+\t\tself.RecordBossKill(attacker, killedEnt, kIdx, false, isWitch, true);
+\t\treturn;
+\t}
+\tself.MarkKillCredited(kIdx);
+\tlocal st = self.GetPlayerState(attacker);
+\tif (kIdx in self._bossLastAttacker) delete self._bossLastAttacker[kIdx];
+\tif (self.CFG.enabled)
+\t{
+\t\tlocal pos = self.GetEntityWorldAnchor(killedEnt);
+\t\tif (pos != null && st.pendingTargetPos == null) st.pendingTargetPos = pos;
+\t\tif (st.pendingTargetKey == 0) st.pendingTargetKey = kIdx;
+\t}
+\tif (isPlayerVictim)
+\t{
+\t\tst.kills += 1;
+\t\tst.siKills += 1;
+\t\tst.pendingSiKills += 1;
+\t\tst.pendingSpecial = true;
+\t\tst.pendingShowHp = true;
+\t\tst.pendingTargetDead = true;
+\t\tself.ScheduleFlush(attacker, st);
+\t\tlocal rt = getroottable();
+\t\tif ("AAA_Hitmarker" in rt && "CFG" in rt.AAA_Hitmarker && rt.AAA_Hitmarker.CFG.enabled && "QueueTrigger" in rt.AAA_Hitmarker)
+\t\t{
+\t\t\ttry { rt.AAA_Hitmarker.QueueTrigger(attacker, rt.AAA_Hitmarker.TIERS.SI_KILL, false, true); } catch (eHmK) {}
+\t\t}
+\t}
+\telse
+\t{
+\t\tst.kills += 1;
+\t\tst.ciKills += 1;
+\t\tst.pendingCiKills += 1;
+\t\tself.ScheduleFlush(attacker, st);
+\t}
+};
+
 ::AAA_DmgHud.OnGameEvent_infected_hurt <- function(params)
 {
 \tlocal self = ::AAA_DmgHud;
-\tif (!self.CFG.enabled) return;
-\tif (!("attacker" in params)) return;
-\tlocal attacker = GetPlayerFromUserID(params.attacker);
-\tif (!self.IsHumanSurvivor(attacker)) return;
-
 \tlocal dmgType = ("type" in params) ? params.type : 0;
 \tlocal weapon = ("weapon" in params && params.weapon != null) ? params.weapon : "";
 \tlocal isFireDot = self.IsFireDotDamage(dmgType, weapon);
+\tlocal entIdx = ("entityid" in params) ? params.entityid : -1;
+\tlocal rawAtk = ("attacker" in params && params.attacker != null && params.attacker > 0) ? GetPlayerFromUserID(params.attacker) : null;
+\tlocal attacker = rawAtk;
+\tlocal ent = null;
+\tlocal isWitch = false;
+\tif (self.IsAnySurvivor(rawAtk))
+\t{
+\t\tif (!isFireDot || self.HasLiveWitch())
+\t\t{
+\t\t\tent = (entIdx > 0) ? EntIndexToHScript(entIdx) : null;
+\t\t\tisWitch = (ent != null && ent.IsValid() && ent.GetClassname() == "witch");
+\t\t\tif (isWitch)
+\t\t\t{
+\t\t\t\tself._hasWitchCached = true;
+\t\t\t\tself._witchScanTime = Time();
+\t\t\t}
+\t\t}
+\t\tif ((isWitch || isFireDot) && entIdx > 0)
+\t\t{
+\t\t\tself.RememberTargetAttacker(entIdx, rawAtk, isFireDot);
+\t\t}
+\t\tif (!self.IsHumanSurvivor(rawAtk)) return;
+\t}
+\telse
+\t{
+\t\tlocal isBlast = ((dmgType & 0x40) != 0);
+\t\tif (!isBlast && !(isFireDot && self.HasLiveWitch())) return;
+\t\tent = (entIdx > 0) ? EntIndexToHScript(entIdx) : null;
+\t\tisWitch = (ent != null && ent.IsValid() && ent.GetClassname() == "witch");
+\t\tif (!isBlast && !isWitch) return;
+\t\tlocal atkEntIdx = ("attackerentid" in params && params.attackerentid != null) ? params.attackerentid : 0;
+\t\tattacker = self.ResolveIndirectKillAttacker(null, ent, entIdx, atkEntIdx, dmgType, weapon, isBlast, isFireDot, isWitch);
+\t\tif (!self.IsHumanSurvivor(attacker)) return;
+\t\tif (isWitch)
+\t\t{
+\t\t\tself._hasWitchCached = true;
+\t\t\tself._witchScanTime = Time();
+\t\t\tself.RememberTargetAttacker(entIdx, attacker, isFireDot);
+\t\t}
+\t}
 \tif (self.CFG.ignore_fire_dot && isFireDot) return;
 \tif (self.CFG.ignore_shove && self.IsShoveDamage(attacker, dmgType)) return;
 
@@ -3545,25 +4676,11 @@ __RING_ENTRIES__
 \tif (isFireDot)
 \t{
 \t\tst.totalDmg += amt;
-\t\tif (self.HasLiveWitch())
+\t\tif (self.CFG.enabled && isWitch)
 \t\t{
-\t\t\tlocal entIdx = ("entityid" in params) ? params.entityid : -1;
-\t\t\tlocal ent = (entIdx > 0) ? EntIndexToHScript(entIdx) : null;
-\t\t\tif (ent != null && ent.IsValid() && ent.GetClassname() == "witch")
-\t\t\t{
-\t\t\t\tself.QueueFireDot(attacker, ent, entIdx, amt);
-\t\t\t}
+\t\t\tself.QueueFireDot(attacker, ent, entIdx, amt);
 \t\t}
 \t\treturn;
-\t}
-
-\tlocal entIdx = ("entityid" in params) ? params.entityid : -1;
-\tlocal ent = (entIdx > 0) ? EntIndexToHScript(entIdx) : null;
-\tlocal isWitch = (ent != null && ent.IsValid() && ent.GetClassname() == "witch");
-\tif (isWitch)
-\t{
-\t\tself._hasWitchCached = true;
-\t\tself._witchScanTime = Time();
 \t}
 
 \tlocal hg = ("hitgroup" in params) ? params.hitgroup : 0;
@@ -3586,6 +4703,17 @@ __RING_ENTRIES__
 \t{
 \t\tdelete st.hsVictims[entIdx];
 \t}
+\tst.totalDmg += amt;
+\tif (!self.IsHumanSurvivor(rawAtk))
+\t{
+\t\tlocal rt = getroottable();
+\t\tif ("AAA_Hitmarker" in rt && "CFG" in rt.AAA_Hitmarker && rt.AAA_Hitmarker.CFG.enabled && "QueueTrigger" in rt.AAA_Hitmarker)
+\t\t{
+\t\t\ttry { rt.AAA_Hitmarker.QueueTrigger(attacker, rt.AAA_Hitmarker.TIERS.BODY, false, false); } catch (eHmI) {}
+\t\t}
+\t}
+\tif (!self.CFG.enabled) return;
+
 \tif (entIdx > 0) st.pendingTargetKey = entIdx;
 
 \tif ((st.pendingTargetPos == null || isHs) && ent != null && ent.IsValid())
@@ -3594,7 +4722,6 @@ __RING_ENTRIES__
 \t\tif (pos != null) st.pendingTargetPos = pos;
 \t}
 
-\tst.totalDmg += amt;
 \tst.pendingDmg += amt;
 \tif (isHs) st.pendingHs = true;
 
@@ -3611,17 +4738,28 @@ __RING_ENTRIES__
 ::AAA_DmgHud.OnGameEvent_player_hurt <- function(params)
 {
 \tlocal self = ::AAA_DmgHud;
-\tif (!self.CFG.enabled) return;
-\tif (!("attacker" in params) || !("userid" in params)) return;
-\tlocal attacker = GetPlayerFromUserID(params.attacker);
+\tif (!("userid" in params)) return;
 \tlocal victim = GetPlayerFromUserID(params.userid);
-\tif (!self.IsHumanSurvivor(attacker)) return;
-\tif (victim == null || !victim.IsValid() || victim == attacker || victim.IsSurvivor()) return;
+\tif (victim == null || !victim.IsValid() || victim.IsSurvivor()) return;
 \tif (victim.GetZombieType() == 8 && victim.IsIncapacitated()) return;
 
 \tlocal dmgType = ("type" in params) ? params.type : 0;
 \tlocal weapon = ("weapon" in params && params.weapon != null) ? params.weapon : "";
 \tlocal isFireDot = self.IsFireDotDamage(dmgType, weapon);
+\tlocal vIdx = victim.GetEntityIndex();
+\tlocal rawAtk = ("attacker" in params && params.attacker != null && params.attacker > 0) ? GetPlayerFromUserID(params.attacker) : null;
+\tif (self.IsAnySurvivor(rawAtk))
+\t{
+\t\tself.RememberTargetAttacker(vIdx, rawAtk, isFireDot);
+\t}
+\tlocal rawAtkEntIdx = ("attackerentid" in params && params.attackerentid != null) ? params.attackerentid : 0;
+\tlocal isBlast = ((dmgType & 0x40) != 0);
+\tlocal isTank = (victim.GetZombieType() == 8);
+\tlocal attacker = self.IsHumanSurvivor(rawAtk)
+\t\t? rawAtk
+\t\t: self.ResolveIndirectKillAttacker(rawAtk, victim, vIdx, rawAtkEntIdx, dmgType, weapon, isBlast, isFireDot, isTank);
+\tif (!self.IsHumanSurvivor(attacker) || victim == attacker) return;
+\tif (!self.IsAnySurvivor(rawAtk)) self.RememberTargetAttacker(vIdx, attacker, isFireDot);
 \tif (self.CFG.ignore_fire_dot && isFireDot) return;
 \tif (self.CFG.ignore_shove && self.IsShoveDamage(attacker, dmgType)) return;
 
@@ -3629,11 +4767,10 @@ __RING_ENTRIES__
 \tif (amt <= 0) return;
 
 \tlocal st = self.GetPlayerState(attacker);
-\tlocal vIdx = victim.GetEntityIndex();
 \tif (isFireDot)
 \t{
 \t\tst.totalDmg += amt;
-\t\tself.QueueFireDot(attacker, victim, vIdx, amt);
+\t\tif (self.CFG.enabled) self.QueueFireDot(attacker, victim, vIdx, amt);
 \t\treturn;
 \t}
 
@@ -3648,11 +4785,20 @@ __RING_ENTRIES__
 \t{
 \t\tdelete st.hsVictims[vIdx];
 \t}
+\tst.totalDmg += amt;
+\tif (!self.IsHumanSurvivor(rawAtk))
+\t{
+\t\tlocal rt = getroottable();
+\t\tif ("AAA_Hitmarker" in rt && "CFG" in rt.AAA_Hitmarker && rt.AAA_Hitmarker.CFG.enabled && "QueueTrigger" in rt.AAA_Hitmarker)
+\t\t{
+\t\t\ttry { rt.AAA_Hitmarker.QueueTrigger(attacker, rt.AAA_Hitmarker.TIERS.BODY, false, false); } catch (eHmI) {}
+\t\t}
+\t}
+\tif (!self.CFG.enabled) return;
 
 \tlocal pos = self.GetEntityWorldAnchor(victim);
 \tif (pos != null) st.pendingTargetPos = pos;
 
-\tst.totalDmg += amt;
 \tst.pendingDmg += amt;
 \tst.pendingSpecial = true;
 \tst.pendingShowHp = true;
@@ -3712,25 +4858,43 @@ __RING_ENTRIES__
 ::AAA_DmgHud.OnGameEvent_infected_death <- function(params)
 {
 \tlocal self = ::AAA_DmgHud;
-\tif (!self.CFG.enabled) return;
-\tif (!("attacker" in params)) return;
-\tlocal attacker = GetPlayerFromUserID(params.attacker);
-\tif (!self.IsHumanSurvivor(attacker)) return;
-
-\tlocal st = self.GetPlayerState(attacker);
 \tlocal now = Time();
 \tlocal eid = ("infected_id" in params) ? params.infected_id : (("entityid" in params) ? params.entityid : -1);
 \tif (eid > 0 && (eid in self._killedBosses) && (now - self._killedBosses[eid]) < 5.0) return;
+\tif (self.IsKillCredited(eid, now)) return;
 \tlocal ent = (eid > 0) ? EntIndexToHScript(eid) : null;
 \tif (ent != null && ent.IsValid() && ent.GetClassname() == "witch") return;
+
+\tlocal rawAtk = ("attacker" in params && params.attacker != null && params.attacker > 0) ? GetPlayerFromUserID(params.attacker) : null;
+\tlocal attacker = rawAtk;
+\tif (!self.IsHumanSurvivor(rawAtk))
+\t{
+\t\tif (self.IsAnySurvivor(rawAtk))
+\t\t{
+\t\t\tself.MarkKillCredited(eid);
+\t\t\treturn;
+\t\t}
+\t\t// Never run indirect fallback on anonymous eid<=0 infected_death (emitted by Witch before witch_killed)
+\t\tif (eid <= 0) return;
+\t\tlocal isBlast = ("blast" in params) && (params.blast == true || params.blast == 1);
+\t\tattacker = self.ResolveIndirectKillAttacker(null, ent, eid, 0, isBlast ? 0x40 : 0, "", isBlast, false, false);
+\t\tif (!self.IsHumanSurvivor(attacker)) return;
+\t}
+
+\tlocal st = self.GetPlayerState(attacker);
 \t// server.dll Witch::Event_Killed calls Infected::Event_Killed (emitting infected_death with infected_id=0 and gender=2/19) before witch_killed
 \tlocal gender = ("gender" in params) ? params.gender : 0;
 \tif (eid <= 0 && (gender == 2 || gender == 19 || gender == 0) && self.ConsumeWitchPreCredit(st, now)) return;
-\tif (eid > 0 && st.pendingTargetKey == 0) st.pendingTargetKey = eid;
-\tif (eid > 0 && st.pendingTargetPos == null)
+\tself.MarkKillCredited(eid);
+\tif (eid > 0 && (eid in self._bossLastAttacker)) delete self._bossLastAttacker[eid];
+\tif (self.CFG.enabled)
 \t{
-\t\tlocal pos = self.GetEntityWorldAnchor(ent);
-\t\tif (pos != null) st.pendingTargetPos = pos;
+\t\tif (eid > 0 && st.pendingTargetKey == 0) st.pendingTargetKey = eid;
+\t\tif (eid > 0 && st.pendingTargetPos == null)
+\t\t{
+\t\t\tlocal pos = self.GetEntityWorldAnchor(ent);
+\t\t\tif (pos != null) st.pendingTargetPos = pos;
+\t\t}
 \t}
 
 \tlocal isHs = ("headshot" in params) && (params.headshot == true || params.headshot == 1);
@@ -3755,7 +4919,7 @@ __RING_ENTRIES__
 \tself.ScheduleFlush(attacker, st);
 };
 
-::AAA_DmgHud.RecordBossKill <- function(attacker, victimEnt, vIdx, isHs, isWitch = false)
+::AAA_DmgHud.RecordBossKill <- function(attacker, victimEnt, vIdx, isHs, isWitch = false, triggerHmFallback = false)
 {
 \tlocal self = ::AAA_DmgHud;
 \tlocal st = self.GetPlayerState(attacker);
@@ -3766,6 +4930,7 @@ __RING_ENTRIES__
 \tif (vIdx > 0 && !isHs && (vIdx in st.hsVictims)) isHs = true;
 \tif (vIdx > 0 && (vIdx in st.hsVictims)) delete st.hsVictims[vIdx];
 \tif (vIdx > 0 && (vIdx in self._maxHpCache)) delete self._maxHpCache[vIdx];
+\tif (vIdx > 0 && (vIdx in self._bossLastAttacker)) delete self._bossLastAttacker[vIdx];
 
 \t// Deduplicate Tank (player_incapacitated + player_death) and Witch (witch_killed + player_death)
 \t// across arbitrary event ordering or adjacent server frames so Boss kills NEVER double-count.
@@ -3826,58 +4991,78 @@ __RING_ENTRIES__
 \tst.pendingTargetDead = true;
 \tif (vIdx > 0) st.pendingTargetKey = vIdx;
 \tself.ScheduleFlush(attacker, st);
+\tif (triggerHmFallback)
+\t{
+\t\tlocal rt = getroottable();
+\t\tif ("AAA_Hitmarker" in rt && "CFG" in rt.AAA_Hitmarker && rt.AAA_Hitmarker.CFG.enabled && "QueueTrigger" in rt.AAA_Hitmarker)
+\t\t{
+\t\t\ttry { rt.AAA_Hitmarker.QueueTrigger(attacker, rt.AAA_Hitmarker.TIERS.SI_KILL, isHs, true); } catch (eHm) {}
+\t\t}
+\t}
 };
 
 ::AAA_DmgHud.OnGameEvent_player_incapacitated <- function(params)
 {
 \t// Tank death in L4D2 fires player_incapacitated right before cleanup
 \tlocal self = ::AAA_DmgHud;
-\tif (!self.CFG.enabled) return;
-\tif (!("attacker" in params) || !("userid" in params)) return;
-\tlocal attacker = GetPlayerFromUserID(params.attacker);
+\tif (!("userid" in params)) return;
 \tlocal victim = GetPlayerFromUserID(params.userid);
-\tif (!self.IsHumanSurvivor(attacker)) return;
 \tif (victim == null || !victim.IsValid() || victim.GetZombieType() != 8) return;
 
 \tlocal vIdx = victim.GetEntityIndex();
-\tlocal st = self.GetPlayerState(attacker);
 \tlocal weapon = ("weapon" in params && params.weapon != null) ? params.weapon : "";
 \tlocal dmgType = ("type" in params) ? params.type : 0;
+\tlocal rawAtk = ("attacker" in params && params.attacker != null && params.attacker > 0) ? GetPlayerFromUserID(params.attacker) : null;
+\tlocal rawAtkEntIdx = ("attackerentid" in params && params.attackerentid != null) ? params.attackerentid : 0;
+\tlocal attacker = self.ResolveIndirectKillAttacker(rawAtk, victim, vIdx, rawAtkEntIdx, dmgType, weapon, (dmgType & 0x40) != 0, self.IsFireDotDamage(dmgType, weapon), true);
+\tif (!self.IsHumanSurvivor(attacker)) return;
+
+\tlocal st = self.GetPlayerState(attacker);
 \tlocal canHs = self.CanHeadshotDamage(dmgType, weapon, 1);
 \tlocal isHs = canHs && ((NetProps.GetPropInt(victim, "m_LastHitGroup") == 1) || (vIdx in st.hsVictims));
-\tself.RecordBossKill(attacker, victim, vIdx, isHs);
+\tself.RecordBossKill(attacker, victim, vIdx, isHs, false, !self.IsHumanSurvivor(rawAtk));
 };
 
 ::AAA_DmgHud.OnGameEvent_player_death <- function(params)
 {
 \tlocal self = ::AAA_DmgHud;
-\tif (!self.CFG.enabled) return;
-\tif (!("attacker" in params)) return;
-\tlocal attacker = GetPlayerFromUserID(params.attacker);
-\tif (!self.IsHumanSurvivor(attacker)) return;
-
+\tlocal now = Time();
+\tlocal rawAtk = ("attacker" in params && params.attacker != null && params.attacker > 0) ? GetPlayerFromUserID(params.attacker) : null;
+\tlocal rawAtkEntIdx = ("attackerentid" in params && params.attackerentid != null) ? params.attackerentid : 0;
 \tlocal weapon = ("weapon" in params && params.weapon != null) ? params.weapon : "";
 \tlocal dmgType = ("type" in params) ? params.type : 0;
+\tlocal isBlast = ((dmgType & 0x40) != 0);
+\tlocal isFire = self.IsFireDotDamage(dmgType, weapon);
 \tlocal canHs = self.CanHeadshotDamage(dmgType, weapon, 1);
 \tlocal isHs = canHs && ("headshot" in params) && (params.headshot == true || params.headshot == 1);
 \tif ("userid" in params && params.userid != null && params.userid > 0)
 \t{
 \t\tlocal victim = GetPlayerFromUserID(params.userid);
-\t\tif (victim == null || !victim.IsValid() || victim == attacker || victim.IsSurvivor()) return;
+\t\tif (victim == null || !victim.IsValid() || victim.IsSurvivor()) return;
 \t\tlocal vIdx = victim.GetEntityIndex();
-\t\tif (victim.GetZombieType() == 8)
+\t\tlocal isTank = (victim.GetZombieType() == 8);
+\t\tif (!isTank && self.IsKillCredited(vIdx, now)) return;
+\t\tlocal attacker = self.ResolveIndirectKillAttacker(rawAtk, victim, vIdx, rawAtkEntIdx, dmgType, weapon, isBlast, isFire, isTank);
+\t\tif (!self.IsHumanSurvivor(attacker) || victim == attacker)
+\t\t{
+\t\t\tif (!isTank && self.IsAnySurvivor(rawAtk)) self.MarkKillCredited(vIdx);
+\t\t\treturn;
+\t\t}
+\t\tif (isTank)
 \t\t{
 \t\t\tif (!isHs && canHs) isHs = (NetProps.GetPropInt(victim, "m_LastHitGroup") == 1);
-\t\t\tself.RecordBossKill(attacker, victim, vIdx, isHs);
+\t\t\tself.RecordBossKill(attacker, victim, vIdx, isHs, false, !self.IsHumanSurvivor(rawAtk));
 \t\t\treturn;
 \t\t}
 
+\t\tself.MarkKillCredited(vIdx);
 \t\tlocal st = self.GetPlayerState(attacker);
 \t\tlocal pos = self.GetEntityWorldAnchor(victim);
 \t\tif (pos != null) st.pendingTargetPos = pos;
 \t\tif (!isHs && canHs && vIdx > 0 && (vIdx in st.hsVictims)) isHs = true;
 \t\tif (vIdx > 0 && (vIdx in st.hsVictims)) delete st.hsVictims[vIdx];
 \t\tif (vIdx > 0 && (vIdx in self._maxHpCache)) delete self._maxHpCache[vIdx];
+\t\tif (vIdx > 0 && (vIdx in self._bossLastAttacker)) delete self._bossLastAttacker[vIdx];
 
 \t\tst.kills += 1;
 \t\tst.siKills += 1;
@@ -3888,14 +5073,37 @@ __RING_ENTRIES__
 \t\tst.pendingTargetDead = true;
 \t\tif (vIdx > 0) st.pendingTargetKey = vIdx;
 \t\tself.ScheduleFlush(attacker, st);
+\t\tif (!self.IsHumanSurvivor(rawAtk))
+\t\t{
+\t\t\tlocal rt = getroottable();
+\t\t\tif ("AAA_Hitmarker" in rt && "CFG" in rt.AAA_Hitmarker && rt.AAA_Hitmarker.CFG.enabled && "QueueTrigger" in rt.AAA_Hitmarker)
+\t\t\t{
+\t\t\t\ttry { rt.AAA_Hitmarker.QueueTrigger(attacker, rt.AAA_Hitmarker.TIERS.SI_KILL, isHs, true); } catch (eHm2) {}
+\t\t\t}
+\t\t}
 \t}
 \telse if ("entityid" in params)
 \t{
 \t\tlocal wIdx = params.entityid;
 \t\tlocal went = (wIdx > 0) ? EntIndexToHScript(wIdx) : null;
 \t\tif (went == null || !went.IsValid() || went.GetClassname() != "witch") return;
-\t\tself.RecordBossKill(attacker, went, wIdx, isHs, true);
+\t\tlocal attacker = self.ResolveIndirectKillAttacker(rawAtk, went, wIdx, rawAtkEntIdx, dmgType, weapon, isBlast, isFire, true);
+\t\tif (!self.IsHumanSurvivor(attacker)) return;
+\t\tself.RecordBossKill(attacker, went, wIdx, isHs, true, !self.IsHumanSurvivor(rawAtk));
 \t}
+};
+
+::AAA_DmgHud.OnGameEvent_tank_killed <- function(params)
+{
+\tlocal self = ::AAA_DmgHud;
+\tif (!("userid" in params)) return;
+\tlocal victim = GetPlayerFromUserID(params.userid);
+\tif (victim == null || !victim.IsValid() || victim.GetZombieType() != 8) return;
+\tlocal vIdx = victim.GetEntityIndex();
+\tlocal rawAtk = ("attacker" in params && params.attacker != null && params.attacker > 0) ? GetPlayerFromUserID(params.attacker) : null;
+\tlocal attacker = self.ResolveIndirectKillAttacker(rawAtk, victim, vIdx, 0, 0, "", false, false, true);
+\tif (!self.IsHumanSurvivor(attacker)) return;
+\tself.RecordBossKill(attacker, victim, vIdx, false, false, !self.IsHumanSurvivor(rawAtk));
 };
 
 ::AAA_DmgHud.OnGameEvent_witch_spawn <- function(params)
@@ -3908,21 +5116,20 @@ __RING_ENTRIES__
 ::AAA_DmgHud.OnGameEvent_witch_killed <- function(params)
 {
 \tlocal self = ::AAA_DmgHud;
-\tif (!self.CFG.enabled) return;
-\tif (!("userid" in params)) return;
-\tlocal attacker = GetPlayerFromUserID(params.userid);
-\tif (!self.IsHumanSurvivor(attacker)) return;
 \tlocal wIdx = ("witchid" in params) ? params.witchid : -1;
 \tlocal went = (wIdx > 0) ? EntIndexToHScript(wIdx) : null;
+\tlocal rawAtk = ("userid" in params && params.userid != null && params.userid > 0) ? GetPlayerFromUserID(params.userid) : null;
+\tlocal attacker = self.ResolveIndirectKillAttacker(rawAtk, went, wIdx, 0, 0, "", false, false, true);
+\tif (!self.IsHumanSurvivor(attacker)) return;
 \tlocal oneShot = ("oneshot" in params) && (params.oneshot == true || params.oneshot == 1);
-\tself.RecordBossKill(attacker, went, wIdx, oneShot, true);
+\tself.RecordBossKill(attacker, went, wIdx, oneShot, true, !self.IsHumanSurvivor(rawAtk));
 };
 
 ::AAA_DmgHud.OnGameEvent_map_transition <- function(params)
 {
 \tlocal self = ::AAA_DmgHud;
 \tself.SaveCampaignState(1);
-\tif (self.CFG.enabled && self.CFG.round_report)
+\tif ((self.CFG.enabled || self.CFG.hud_enabled) && self.CFG.round_report)
 \t{
 \t\tself.PrintStatsSummary(null, "[过关结算]", "[Chapter Stats]");
 \t}
@@ -3957,7 +5164,7 @@ __RING_ENTRIES__
 \tself.RestorePacked2IfDrifted(true);
 \tself.ScheduleCode("::AAA_DmgHud.RestorePacked2IfDrifted(true);", 0.20);
 \tself.ScheduleCode("::AAA_DmgHud.RestorePacked2IfDrifted(true);", 0.80);
-\tif (self.CFG.enabled && self.CFG.round_report)
+\tif ((self.CFG.enabled || self.CFG.hud_enabled) && self.CFG.round_report)
 \t{
 \t\tself.PrintStatsSummary(null, "[通关战绩]", "[Campaign Stats]");
 \t}
@@ -4039,27 +5246,39 @@ __RING_ENTRIES__
 ::AAA_DmgHud.ResetPlayerStats <- function(p)
 {
 \tlocal self = ::AAA_DmgHud;
-\tlocal st = self.GetPlayerState(p);
-\tst.kills = 0;
-\tst.ciKills = 0;
-\tst.siKills = 0;
-\tst.hiKills = 0;
-\tst.hs = 0;
-\tst.totalDmg = 0;
-\tst.comboCi = 0;
-\tst.comboSi = 0;
-\tst.comboHi = 0;
-\tst.lastCiKillTime = -99.0;
-\tst.lastSiKillTime = -99.0;
-\tst.lastHiKillTime = -99.0;
-\tst.hsVictims = {};
-\tst.anonInfDeaths = [];
-\tst.witchPreCredit = [];
+\tself.GetPlayerState(p);
+\tforeach (_, st in self._pStats)
+\t{
+\t\tst.kills = 0;
+\t\tst.ciKills = 0;
+\t\tst.siKills = 0;
+\t\tst.hiKills = 0;
+\t\tst.hs = 0;
+\t\tst.totalDmg = 0;
+\t\tst.comboCi = 0;
+\t\tst.comboSi = 0;
+\t\tst.comboHi = 0;
+\t\tst.lastCiKillTime = -99.0;
+\t\tst.lastSiKillTime = -99.0;
+\t\tst.lastHiKillTime = -99.0;
+\t\tst.hsVictims = {};
+\t\tst.anonInfDeaths = [];
+\t\tst.witchPreCredit = [];
+\t}
 \tself._killedBosses = {};
 \tself._killedBossHs = {};
+\tself._bossLastAttacker = {};
+\tself._propOwners = {};
+\tself._killedMeta = {};
+\tself._creditedKills = {};
+\tself._recentBlastSources = [];
+\tself._recentFireSources = [];
 \tself._chapterEntryStats = {};
 \tself.SaveCampaignState(0);
-\tself.SyncHudConVars(0, 0, 0, true);
+\tif (self.CFG.hud_enabled && !self._autoYieldHud && !self._hudSuppressed)
+\t{
+\t\tself.SyncHudConVars(0, 0, 0, true);
+\t}
 \tself.UpdateScriptedHud(true);
 };
 
@@ -4163,6 +5382,44 @@ __RING_ENTRIES__
 \treturn "Medium";
 };
 
+::AAA_DmgHud.NormalizePopupMode <- function(mode)
+{
+\tif (mode == "kill" || mode == "skull") return mode;
+\treturn "all";
+};
+
+::AAA_DmgHud.GetPopupModeLabel <- function(mode, lang)
+{
+\tlocal m = ::AAA_DmgHud.NormalizePopupMode(mode);
+\tif (lang == "cn")
+\t{
+\t\tif (m == "kill") return "仅击杀+1";
+\t\tif (m == "skull") return "纯骷髅";
+\t\treturn "伤害+骷髅";
+\t}
+\tif (m == "kill") return "Kill +1";
+\tif (m == "skull") return "Skulls Only";
+\treturn "Dmg+Skulls";
+};
+
+::AAA_DmgHud.GetDmgTargetLabel <- function(lang = "cn")
+{
+\tlocal self = ::AAA_DmgHud;
+\tlocal c = self.CFG.show_common_dmg;
+\tlocal s = self.CFG.show_si_dmg;
+\tif (lang == "cn")
+\t{
+\t\tif (c && s) return "全部";
+\t\tif (!c && s) return "仅特感/Boss";
+\t\tif (c && !s) return "仅普通感染者";
+\t\treturn "全关";
+\t}
+\tif (c && s) return "All";
+\tif (!c && s) return "SI/Boss Only";
+\tif (c && !s) return "Common Only";
+\treturn "None";
+};
+
 ::AAA_DmgHud.ResolvePopupMenuName <- function(page, lang)
 {
 \tlocal self = ::AAA_DmgHud;
@@ -4172,48 +5429,34 @@ __RING_ENTRIES__
 \tlocal tag = (lang == "cn") ? "CN" : "EN";
 \tif (page == "main" || page == "0")
 \t{
-\t\treturn "DmgHudMain_" + tag;
+\t\tlocal d = self.CFG.enabled ? 1 : 0;
+\t\tlocal h = (self.CFG.hud_enabled && !self._autoYieldHud) ? 1 : 0;
+\t\tlocal m = (hasHm && rt.AAA_Hitmarker.CFG.enabled) ? 1 : 0;
+\t\treturn format("DmgHudMain_%s_%d%d%d", tag, d, h, m);
 \t}
-\tif (page == "sw")
-\t{
-\t\treturn "DmgHudSw_" + tag;
-\t}
-\tif (page == "1" || page == "sw1")
+\tif (page == "dmg" || page == "sw" || page == "1" || page == "sw1" || page == "2" || page == "sw2")
 \t{
 \t\tlocal d = self.CFG.enabled ? 1 : 0;
-\t\tlocal h = self.CFG.hud_enabled ? 1 : 0;
-\t\tlocal m = (hasHm && rt.AAA_Hitmarker.CFG.enabled) ? 1 : 0;
-\t\treturn format("DmgHud1_%s_%d%d%d", tag, d, h, m);
+\t\tlocal pmRaw = self.NormalizePopupMode(self.CFG.popup_mode);
+\t\tlocal pm = (pmRaw == "kill") ? "k" : ((pmRaw == "skull") ? "s" : "a");
+\t\tlocal c = self.CFG.show_common_dmg ? 1 : 0;
+\t\tlocal s = self.CFG.show_si_dmg ? 1 : 0;
+\t\treturn format("DmgHudDmg_%s_%d_%s_%d%d", tag, d, pm, c, s);
 \t}
-\tif (page == "2" || page == "sw2")
+\tif (page == "dmg_style" || page == "text" || page == "style")
 \t{
 \t\tlocal r = self.CFG.show_target_hp ? 1 : 0;
-\t\tlocal f = (!self.CFG.ignore_fire_dot && (!hasHm || !rt.AAA_Hitmarker.CFG.ignore_fire_dot)) ? 1 : 0;
-\t\treturn format("DmgHud2_%s_%d%d", tag, r, f);
-\t}
-\tif (page == "audio" || page == "sfx" || page == "vol")
-\t{
-\t\tlocal hv = self.NormalizeAudioVol((hasHm && ("sound_volume" in rt.AAA_Hitmarker.CFG)) ? rt.AAA_Hitmarker.CFG.sound_volume : self.CFG.hm_vol, 50);
-\t\tif (hasHm && !rt.AAA_Hitmarker.CFG.enable_sound) hv = 0;
-\t\tlocal uv = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
-\t\treturn format("DmgHudAud_%s_%d_%d", tag, hv, uv);
-\t}
-\tif (page == "style")
-\t{
-\t\treturn "DmgHudStyle_" + tag;
-\t}
-\tif (page == "text")
-\t{
 \t\tlocal o = self.GetStyle();
-\t\tlocal s = (self.CFG.size_bias < 0) ? "s" : ((self.CFG.size_bias > 0) ? "l" : "m");
-\t\treturn format("DmgHudText_%s_%s_%s", tag, o, s);
+\t\tlocal sz = (self.CFG.size_bias < 0) ? "s" : ((self.CFG.size_bias > 0) ? "l" : "m");
+\t\treturn format("DmgHudDmgSt_%s_%d_%s_%s", tag, r, o, sz);
 \t}
 \tif (page == "hud")
 \t{
+\t\tlocal h = (self.CFG.hud_enabled && !self._autoYieldHud) ? 1 : 0;
 \t\tlocal pos = self.CFG.hud_pos;
 \t\tif (pos != "bot" && pos != "low" && pos != "top" && pos != "tr" && pos != "tl") pos = "bot";
 \t\tlocal sc = self.NormalizeHudScale(self.CFG.hud_scale);
-\t\treturn format("DmgHudLay_%s_%s_%s", tag, pos, sc);
+\t\treturn format("DmgHudKill_%s_%d_%s_%s", tag, h, pos, sc);
 \t}
 \tif (page == "nudge")
 \t{
@@ -4222,6 +5465,19 @@ __RING_ENTRIES__
 \tif (page == "nudge2")
 \t{
 \t\treturn format("DmgHudNudgeOpt_%s_%d", tag, self.NormalizeHudStep(self.CFG.hud_step));
+\t}
+\tif (page == "hit" || page == "audio" || page == "sfx" || page == "vol")
+\t{
+\t\tlocal m = (hasHm && rt.AAA_Hitmarker.CFG.enabled) ? 1 : 0;
+\t\tlocal hv = self.NormalizeAudioVol((hasHm && ("sound_volume" in rt.AAA_Hitmarker.CFG)) ? rt.AAA_Hitmarker.CFG.sound_volume : self.CFG.hm_vol, 50);
+\t\tif (hasHm && !rt.AAA_Hitmarker.CFG.enable_sound) hv = 0;
+\t\tlocal f = (!self.CFG.ignore_fire_dot && (!hasHm || !rt.AAA_Hitmarker.CFG.ignore_fire_dot)) ? 1 : 0;
+\t\treturn format("DmgHudHit_%s_%d_%d_%d", tag, m, hv, f);
+\t}
+\tif (page == "sys")
+\t{
+\t\tlocal uv = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
+\t\treturn format("DmgHudSys_%s_%d", tag, uv);
 \t}
 \treturn page;
 };
@@ -4246,52 +5502,88 @@ __RING_ENTRIES__
 \tlocal hmVol = self.NormalizeAudioVol((hasHm && ("sound_volume" in rt.AAA_Hitmarker.CFG)) ? rt.AAA_Hitmarker.CFG.sound_volume : self.CFG.hm_vol, 50);
 \tif (hasHm && !rt.AAA_Hitmarker.CFG.enable_sound) hmVol = 0;
 \tlocal uiVol = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
+\tlocal cW = format("%c", 1);
+\tlocal cC = format("%c", 3);
+\tlocal cO = format("%c", 4);
+\tlocal cG = format("%c", 5);
+\tlocal stCol = function(v, cn)
+\t{
+\t\tif (v) return cG + (cn ? "开" : "ON") + cW;
+\t\treturn cO + (cn ? "关" : "OFF") + cW;
+\t};
+\tlocal volCol = function(v, cn)
+\t{
+\t\tlocal lbl = ::AAA_DmgHud.FormatVolLabel(v, cn ? "cn" : "en");
+\t\treturn ((v > 0) ? cG : cO) + lbl + cW;
+\t};
 \tif (lang == "cn")
 \t{
-\t\tlocal onS = "开";
-\t\tlocal offS = "关";
-\t\tlocal hmS = hasHm ? (rt.AAA_Hitmarker.CFG.enabled ? onS : offS) : "未加载";
+\t\tlocal hmS = hasHm ? stCol(rt.AAA_Hitmarker.CFG.enabled, true) : (cO + "未加载" + cW);
 \t\tlocal hdr = (notice != "")
-\t\t\t? ("[伤害HUD] " + notice + " (30s内输数字继续 / q退出)")
-\t\t\t: "=== [伤害HUD] 设置菜单 (按Y输数字, 切英文打 12 或 !dmghud en) ===";
-\t\tClientPrint(p, 5, hdr);
-\t\tClientPrint(p, 5, format("[1] 3D飘字:%s  [3] 血环:%s  [4] 计数栏:%s  [9] 打击X:%s",
-\t\t\tself.CFG.enabled ? onS : offS,
-\t\t\tself.CFG.show_target_hp ? onS : offS,
-\t\t\tself.CFG.hud_enabled ? onS : offS,
-\t\t\thmS));
-\t\tClientPrint(p, 5, format("[5] 描边:%s  [6] 字号:%s  [7] 位置:%s  [8] 大小:%s",
-\t\t\tself.GetOutlineLabel(self.GetStyle(), "cn"),
-\t\t\tself.GetSizeLabel(self.CFG.size_bias, "cn"),
-\t\t\tself.GetPosLabel(self.CFG.hud_pos, "cn"),
-\t\t\tself.NormalizeHudScale(self.CFG.hud_scale)));
-\t\tClientPrint(p, 5, format("[10] 火烧:%s  [13] 打击音量:%s  [14] 菜单音量:%s",
-\t\t\tfireOn ? onS : offS,
-\t\t\tself.FormatVolLabel(hmVol, "cn"),
-\t\t\tself.FormatVolLabel(uiVol, "cn")));
-\t\tClientPrint(p, 5, "[12] English  [0] 清零  [q] 退出");
+\t\t\t? (cO + "[伤害HUD] " + cW + notice)
+\t\t\t: (cO + "[伤害HUD] " + cW + "输入 " + cO + "!dh 编号" + cW + " 切换 (例: !dh 1)");
+\t\tClientPrint(p, 3, hdr);
+\t\tClientPrint(p, 3, format("%s飘字 | %s1.%s开关:%s  %s2.%s内容:%s  %s3.%s目标:%s",
+\t\t\tcC,
+\t\t\tcO, cW, stCol(self.CFG.enabled, true),
+\t\t\tcO, cW, self.GetPopupModeLabel(self.CFG.popup_mode, "cn"),
+\t\t\tcO, cW, self.GetDmgTargetLabel("cn")));
+\t\tClientPrint(p, 3, format("%s外观 | %s4.%s血环:%s  %s5.%s描边:%s  %s6.%s字号:%s",
+\t\t\tcC,
+\t\t\tcO, cW, stCol(self.CFG.show_target_hp, true),
+\t\t\tcO, cW, self.GetOutlineLabel(self.GetStyle(), "cn"),
+\t\t\tcO, cW, self.GetSizeLabel(self.CFG.size_bias, "cn")));
+\t\tlocal hudLblCn = self._autoYieldHud ? (cO + "让位" + cW) : stCol(self.CFG.hud_enabled, true);
+\t\tClientPrint(p, 3, format("%s计数 | %s7.%s计数栏:%s  %s8.%s位置:%s  %s9.%s大小:%s  %s0.%s清零",
+\t\t\tcC,
+\t\t\tcO, cW, hudLblCn,
+\t\t\tcO, cW, self.GetPosLabel(self.CFG.hud_pos, "cn"),
+\t\t\tcO, cW, self.NormalizeHudScale(self.CFG.hud_scale),
+\t\t\tcO, cW));
+\t\tClientPrint(p, 3, format("%s打击 | %s10.%s打击X:%s  %s11.%s打击音:%s  %s12.%s火烧:%s",
+\t\t\tcC,
+\t\t\tcO, cW, hmS,
+\t\t\tcO, cW, volCol(hmVol, true),
+\t\t\tcO, cW, stCol(fireOn, true)));
+\t\tClientPrint(p, 3, format("%s系统 | %s13.%s菜单音:%s  %s14.%s语言:中文  %s重置:%s!dh reset",
+\t\t\tcC,
+\t\t\tcO, cW, volCol(uiVol, true),
+\t\t\tcO, cW,
+\t\t\tcO, cW));
 \t\treturn;
 \t}
-\tlocal hmOn = hasHm ? (rt.AAA_Hitmarker.CFG.enabled ? "ON" : "OFF") : "N/A";
+\tlocal hmOn = hasHm ? stCol(rt.AAA_Hitmarker.CFG.enabled, false) : (cO + "N/A" + cW);
 \tlocal hdrEn = (notice != "")
-\t\t? ("[DmgHUD] " + notice + " (type # within 30s / q to exit)")
-\t\t: "=== [DmgHUD] Settings (Press Y + #, Chinese: 12 or !dmghud cn) ===";
-\tClientPrint(p, 5, hdrEn);
-\tClientPrint(p, 5, format("[1] 3D Dmg:%s  [3] HP Ring:%s  [4] Kill HUD:%s  [9] Hit X:%s",
-\t\tself.CFG.enabled ? "ON" : "OFF",
-\t\tself.CFG.show_target_hp ? "ON" : "OFF",
-\t\tself.CFG.hud_enabled ? "ON" : "OFF",
-\t\thmOn));
-\tClientPrint(p, 5, format("[5] Outline:%s  [6] Size:%s  [7] Pos:%s  [8] Scale:%s",
-\t\tself.GetOutlineLabel(self.GetStyle(), "en"),
-\t\tself.GetSizeLabel(self.CFG.size_bias, "en"),
-\t\tself.GetPosLabel(self.CFG.hud_pos, "en"),
-\t\tself.NormalizeHudScale(self.CFG.hud_scale)));
-\tClientPrint(p, 5, format("[10] Fire:%s  [13] Hit Vol:%s  [14] UI Vol:%s",
-\t\tfireOn ? "ON" : "OFF",
-\t\tself.FormatVolLabel(hmVol, "en"),
-\t\tself.FormatVolLabel(uiVol, "en")));
-\tClientPrint(p, 5, "[12] 中文  [0] Reset  [q] Exit");
+\t\t? (cO + "[DmgHUD] " + cW + notice)
+\t\t: (cO + "[DmgHUD] " + cW + "Type " + cO + "!dh #" + cW + " to toggle (e.g. !dh 1)");
+\tClientPrint(p, 3, hdrEn);
+\tClientPrint(p, 3, format("%s3D   | %s1.%sDmg:%s  %s2.%sMode:%s  %s3.%sTarget:%s",
+\t\tcC,
+\t\tcO, cW, stCol(self.CFG.enabled, false),
+\t\tcO, cW, self.GetPopupModeLabel(self.CFG.popup_mode, "en"),
+\t\tcO, cW, self.GetDmgTargetLabel("en")));
+\tClientPrint(p, 3, format("%sLook | %s4.%sRing:%s  %s5.%sOut:%s  %s6.%sSize:%s",
+\t\tcC,
+\t\tcO, cW, stCol(self.CFG.show_target_hp, false),
+\t\tcO, cW, self.GetOutlineLabel(self.GetStyle(), "en"),
+\t\tcO, cW, self.GetSizeLabel(self.CFG.size_bias, "en")));
+\tlocal hudLblEn = self._autoYieldHud ? (cO + "Yield" + cW) : stCol(self.CFG.hud_enabled, false);
+\tClientPrint(p, 3, format("%sHUD  | %s7.%sKillHUD:%s  %s8.%sPos:%s  %s9.%sScale:%s  %s0.%sZero",
+\t\tcC,
+\t\tcO, cW, hudLblEn,
+\t\tcO, cW, self.GetPosLabel(self.CFG.hud_pos, "en"),
+\t\tcO, cW, self.NormalizeHudScale(self.CFG.hud_scale),
+\t\tcO, cW));
+\tClientPrint(p, 3, format("%sHit  | %s10.%sHitX:%s  %s11.%sHitVol:%s  %s12.%sFire:%s",
+\t\tcC,
+\t\tcO, cW, hmOn,
+\t\tcO, cW, volCol(hmVol, false),
+\t\tcO, cW, stCol(fireOn, false)));
+\tClientPrint(p, 3, format("%sSys  | %s13.%sUIVol:%s  %s14.%sLang:EN  %sReset:%s!dh reset",
+\t\tcC,
+\t\tcO, cW, volCol(uiVol, false),
+\t\tcO, cW,
+\t\tcO, cW));
 };
 
 ::AAA_DmgHud.ResolveUiSfxPath <- function(kind = "nav", volOverride = null)
@@ -4360,7 +5652,14 @@ __RING_ENTRIES__
 \tlocal rt = getroottable();
 \tlocal st = self.GetPlayerState(p);
 \tlocal isCn = (lang == "cn");
-\tlocal onOff = function(v, cn) { return cn ? (v ? "开" : "关") : (v ? "ON" : "OFF"); };
+\tlocal cW = format("%c", 1);
+\tlocal cO = format("%c", 4);
+\tlocal cG = format("%c", 5);
+\tlocal onOff = function(v, cn)
+\t{
+\t\tif (v) return cG + (cn ? "开" : "ON") + cW;
+\t\treturn cO + (cn ? "关" : "OFF") + cW;
+\t};
 \tlocal notice = "";
 \tself._lastUiSfx = "nav";
 \tif (choice == "1")
@@ -4382,6 +5681,27 @@ __RING_ENTRIES__
 \t\t}
 \t\tnotice = (isCn ? "3D 伤害飘字 -> " : "3D Damage -> ") + onOff(self.CFG.enabled, isCn);
 \t}
+\telse if (choice == "2")
+\t{
+\t\t// Cycle: All (1,1) -> SI/Boss Only (0,1) -> Common Only (1,0) -> All (1,1)
+\t\tif (self.CFG.show_common_dmg && self.CFG.show_si_dmg)
+\t\t{
+\t\t\tself.CFG.show_common_dmg = false;
+\t\t\tself.CFG.show_si_dmg = true;
+\t\t}
+\t\telse if (!self.CFG.show_common_dmg && self.CFG.show_si_dmg)
+\t\t{
+\t\t\tself.CFG.show_common_dmg = true;
+\t\t\tself.CFG.show_si_dmg = false;
+\t\t}
+\t\telse
+\t\t{
+\t\t\tself.CFG.show_common_dmg = true;
+\t\t\tself.CFG.show_si_dmg = true;
+\t\t}
+\t\tself._lastUiSfx = "tick";
+\t\tnotice = (isCn ? "飘字目标 -> " : "Dmg Targets -> ") + self.GetDmgTargetLabel(lang);
+\t}
 \telse if (choice == "3")
 \t{
 \t\tself.CFG.show_target_hp = !self.CFG.show_target_hp;
@@ -4390,10 +5710,33 @@ __RING_ENTRIES__
 \t}
 \telse if (choice == "4")
 \t{
-\t\tself.CFG.hud_enabled = !self.CFG.hud_enabled;
+\t\tlocal effHud = self.CFG.hud_enabled && !self._autoYieldHud;
+\t\tif (!effHud)
+\t\t{
+\t\t\tself.CFG.hud_enabled = true;
+\t\t\tself._autoYieldHud = false;
+\t\t\tself._userForcedHud = true;
+\t\t\tif (self._extHasKillConflict) self.CFG.hud_force = true;
+\t\t}
+\t\telse
+\t\t{
+\t\t\tself.CFG.hud_enabled = false;
+\t\t\tself._autoYieldHud = false;
+\t\t\tself._userForcedHud = false;
+\t\t\tself.CFG.hud_force = false;
+\t\t}
 \t\tself._lastUiSfx = self.CFG.hud_enabled ? "on" : "off";
 \t\tself.UpdateScriptedHud(true);
-\t\tnotice = (isCn ? "底部三色计数栏 -> " : "Bottom Kill HUD -> ") + onOff(self.CFG.hud_enabled, isCn);
+\t\tif (self._extHasKillConflict)
+\t\t{
+\t\t\tnotice = self.CFG.hud_enabled
+\t\t\t\t? (isCn ? "底部三色计数栏 -> " + onOff(true, true) + " (已覆盖外部 HUD 并永久保存，再次关闭可随时切回)" : "Bottom Kill HUD -> " + onOff(true, false) + " (saved override over external HUD; toggle OFF to restore)")
+\t\t\t\t: (isCn ? "底部三色计数栏 -> " + onOff(false, true) + " (已自动切回外部 HUD 并永久保存)" : "Bottom Kill HUD -> " + onOff(false, false) + " (restored external HUD & saved)");
+\t\t}
+\t\telse
+\t\t{
+\t\t\tnotice = (isCn ? "底部三色计数栏 -> " : "Bottom Kill HUD -> ") + onOff(self.CFG.hud_enabled, isCn);
+\t\t}
 \t}
 \telse if (choice == "5")
 \t{
@@ -4414,6 +5757,26 @@ __RING_ENTRIES__
 \t{
 \t\tself.CFG.size_bias = (self.CFG.size_bias < 0) ? 0 : ((self.CFG.size_bias == 0) ? 1 : -1);
 \t\tnotice = (isCn ? "飘字字号 -> " : "Text Size -> ") + self.GetSizeLabel(self.CFG.size_bias, lang);
+\t}
+\telse if (choice == "11" || choice == "popup_mode" || choice == "mode" || choice == "content" || choice == "pm_all" || choice == "pm_kill" || choice == "pm_skull" || choice == "toggle_skull")
+\t{
+\t\tlocal curPm = self.NormalizePopupMode(self.CFG.popup_mode);
+\t\tlocal nxtPm = "all";
+\t\tif (choice == "pm_all" || choice == "pm_kill" || choice == "pm_skull")
+\t\t{
+\t\t\tnxtPm = choice.slice(3);
+\t\t}
+\t\telse if (choice == "toggle_skull")
+\t\t{
+\t\t\tnxtPm = (curPm == "skull") ? "all" : "skull";
+\t\t}
+\t\telse
+\t\t{
+\t\t\tnxtPm = (curPm == "all") ? "kill" : ((curPm == "kill") ? "skull" : "all");
+\t\t}
+\t\tself.CFG.popup_mode = nxtPm;
+\t\tself._lastUiSfx = "tick";
+\t\tnotice = (isCn ? "3D 飘字内容 -> " : "3D Content -> ") + self.GetPopupModeLabel(nxtPm, lang);
 \t}
 \telse if (choice == "7")
 \t{
@@ -4594,18 +5957,78 @@ __RING_ENTRIES__
 \t\tself._lastUiSfx = (!nextIgnore) ? "on" : "off";
 \t\tnotice = (isCn ? "燃烧瓶火烧反馈 -> " : "Fire DOT Feedback -> ") + onOff(!nextIgnore, isCn);
 \t}
-\telse if (choice == "text_default")
+\telse if (choice == "dmg_default")
 \t{
+\t\tself.CFG.enabled = true;
+\t\tself.CFG.popup_mode = "all";
+\t\tself.CFG.show_common_dmg = true;
+\t\tself.CFG.show_si_dmg = true;
+\t\tself.CFG.show_target_hp = true;
 \t\tself.CFG.outline = "light";
 \t\tself.CFG.size_bias = 0;
 \t\tself._lastUiSfx = "reset";
 \t\tself.PrecacheStyleAssets("light");
-\t\tnotice = isCn ? "飘字样式已恢复默认 (轻描边 / 中)" : "Floating text style reset to default (Light / Medium)";
+\t\tself.EnsureWarmPool(16, 6);
+\t\tnotice = isCn ? "3D 伤害飘字已全部恢复默认 (开 / 伤害+骷髅 / 全部 / 血环开 / 轻描边 / 中)" : "3D Damage settings reset to default";
+\t}
+\telse if (choice == "hit_default")
+\t{
+\t\tself.EnsureHitmarkerLoaded();
+\t\tself.CFG.hm_enabled = true;
+\t\tself.CFG.hm_vol = 50;
+\t\tself.CFG.hm_sound = true;
+\t\tself.CFG.ignore_fire_dot = false;
+\t\tself.ApplyHitmarkerPrefs();
+\t\tself._lastUiSfx = "reset";
+\t\tself.UpdateScriptedHud(true);
+\t\tnotice = isCn ? "准星打击与音效已恢复默认 (打击X开 / 音量50% / 火烧开)" : "Hitmarker & SFX reset to default (X ON / 50% / Fire ON)";
+\t}
+\telse if (choice == "all_default")
+\t{
+\t\tself.EnsureHitmarkerLoaded();
+\t\tself.CFG.enabled = true;
+\t\tself.CFG.popup_mode = "all";
+\t\tself.CFG.show_common_dmg = true;
+\t\tself.CFG.show_si_dmg = true;
+\t\tself.CFG.show_target_hp = true;
+\t\tself.CFG.outline = "light";
+\t\tself.CFG.size_bias = 0;
+\t\tself.CFG.hud_enabled = true;
+\t\tself.CFG.hud_force = false;
+\t\tself._autoYieldHud = false;
+\t\tself._userForcedHud = true;
+\t\tself.CFG.hud_pos = "bot";
+\t\tself.CFG.hud_scale = "1080p";
+\t\tself.CFG.hud_off_x = 0;
+\t\tself.CFG.hud_off_y = 0;
+\t\tself.CFG.hud_step = 6;
+\t\tself.CFG.ignore_fire_dot = false;
+\t\tself.CFG.hm_enabled = true;
+\t\tself.CFG.hm_sound = true;
+\t\tself.CFG.hm_vol = 50;
+\t\tself.CFG.ui_sfx = true;
+\t\tself.CFG.ui_vol = 50;
+\t\tself.ApplyHitmarkerPrefs();
+\t\tself.PrecacheStyleAssets("light");
+\t\tself._lastUiSfx = "reset";
+\t\tself.EnsureWarmPool(16, 6);
+\t\tself.UpdateScriptedHud(true);
+\t\tnotice = isCn ? "全部设置已恢复默认 (已保留当前语言)" : "All settings reset to default (language preserved)";
+\t}
+\telse if (choice == "text_default")
+\t{
+\t\tself.CFG.outline = "light";
+\t\tself.CFG.size_bias = 0;
+\t\tself.CFG.popup_mode = "all";
+\t\tself._lastUiSfx = "reset";
+\t\tself.PrecacheStyleAssets("light");
+\t\tnotice = isCn ? "飘字样式已恢复默认 (轻描边 / 中 / 伤害+骷髅)" : "Floating text style reset to default (Light / Medium / Dmg+Skulls)";
 \t}
 \telse if (choice == "style_default")
 \t{
 \t\tself.CFG.outline = "light";
 \t\tself.CFG.size_bias = 0;
+\t\tself.CFG.popup_mode = "all";
 \t\tself.CFG.hud_pos = "bot";
 \t\tself.CFG.hud_scale = "1080p";
 \t\tself.CFG.hud_off_x = 0;
@@ -4620,6 +6043,9 @@ __RING_ENTRIES__
 \t\tself.EnsureHitmarkerLoaded();
 \t\tself.CFG.enabled = true;
 \t\tself.CFG.hud_enabled = true;
+\t\tself.CFG.hud_force = false;
+\t\tself._autoYieldHud = false;
+\t\tself._userForcedHud = true;
 \t\tself.CFG.hm_enabled = true;
 \t\tif (("AAA_Hitmarker" in rt) && ("CFG" in rt.AAA_Hitmarker))
 \t\t{
@@ -4634,6 +6060,7 @@ __RING_ENTRIES__
 \t{
 \t\tself.EnsureHitmarkerLoaded();
 \t\tself.CFG.show_common_dmg = true;
+\t\tself.CFG.show_si_dmg = true;
 \t\tself.CFG.show_target_hp = true;
 \t\tself.CFG.ignore_fire_dot = false;
 \t\tif (("AAA_Hitmarker" in rt) && ("CFG" in rt.AAA_Hitmarker))
@@ -4641,15 +6068,19 @@ __RING_ENTRIES__
 \t\t\trt.AAA_Hitmarker.CFG.ignore_fire_dot = false;
 \t\t}
 \t\tself._lastUiSfx = "reset";
-\t\tnotice = isCn ? "细节开关已恢复默认 (血环 / 火烧 全开)" : "Detail toggles reset to default (All ON)";
+\t\tnotice = isCn ? "细节开关已恢复默认 (飘字目标:全部 / 血环 / 火烧 全开)" : "Detail toggles reset to default (Targets:All / HP Ring / Fire ON)";
 \t}
 \telse if (choice == "toggles_default")
 \t{
 \t\tself.EnsureHitmarkerLoaded();
 \t\tself.CFG.enabled = true;
 \t\tself.CFG.show_common_dmg = true;
+\t\tself.CFG.show_si_dmg = true;
 \t\tself.CFG.show_target_hp = true;
 \t\tself.CFG.hud_enabled = true;
+\t\tself.CFG.hud_force = false;
+\t\tself._autoYieldHud = false;
+\t\tself._userForcedHud = true;
 \t\tself.CFG.ignore_fire_dot = false;
 \t\tself.CFG.hm_enabled = true;
 \t\tself.CFG.hm_sound = true;
@@ -4671,8 +6102,9 @@ __RING_ENTRIES__
 \t\tif (hasHm && !rt.AAA_Hitmarker.CFG.enable_sound) hmVol = 0;
 \t\tif (isCn)
 \t\t{
-\t\t\tnotice = format("飘字:%s 血环:%s 计数栏:%s(%s/%s) 描边:%s 字号:%s 打击反馈:%s 打击音量:%s 菜单音量:%s 火烧:%s | 本局击杀:%d",
+\t\t\tnotice = format("飘字:%s(%s) 血环:%s 计数栏:%s(%s/%s) 描边:%s 字号:%s 打击反馈:%s 打击音量:%s 菜单音量:%s 火烧:%s | 本局击杀:%d",
 \t\t\t\tonOff(self.CFG.enabled, true),
+\t\t\t\tself.GetPopupModeLabel(self.CFG.popup_mode, "cn"),
 \t\t\t\tonOff(self.CFG.show_target_hp, true),
 \t\t\t\tonOff(self.CFG.hud_enabled, true),
 \t\t\t\tself.GetPosLabel(self.CFG.hud_pos, "cn"),
@@ -4687,8 +6119,9 @@ __RING_ENTRIES__
 \t\t}
 \t\telse
 \t\t{
-\t\t\tnotice = format("Dmg:%s HP:%s HUD:%s(%s/%s) Out:%s Size:%s HM:%s HitVol:%s UIVol:%s Fire:%s | Kills:%d",
+\t\t\tnotice = format("Dmg:%s(%s) HP:%s HUD:%s(%s/%s) Out:%s Size:%s HM:%s HitVol:%s UIVol:%s Fire:%s | Kills:%d",
 \t\t\t\tonOff(self.CFG.enabled, false),
+\t\t\t\tself.GetPopupModeLabel(self.CFG.popup_mode, "en"),
 \t\t\t\tonOff(self.CFG.show_target_hp, false),
 \t\t\t\tonOff(self.CFG.hud_enabled, false),
 \t\t\t\tself.GetPosLabel(self.CFG.hud_pos, "en"),
@@ -4721,23 +6154,37 @@ __RING_ENTRIES__
 \treturn notice;
 };
 
+::AAA_DmgHud.MapChatMenuChoice <- function(choice)
+{
+\tif (choice == "1" || choice == "dmg") return "1";
+\tif (choice == "2" || choice == "mode" || choice == "content") return "popup_mode";
+\tif (choice == "skull" || choice == "skulls") return "toggle_skull";
+\tif (choice == "3" || choice == "target" || choice == "targets") return "2";
+\tif (choice == "4" || choice == "hp" || choice == "ring") return "3";
+\tif (choice == "5" || choice == "outline") return "5";
+\tif (choice == "6" || choice == "size") return "6";
+\tif (choice == "7" || choice == "hud") return "4";
+\tif (choice == "8" || choice == "pos") return "7";
+\tif (choice == "9" || choice == "scale") return "8";
+\tif (choice == "0" || choice == "zero" || choice == "clear") return "0";
+\tif (choice == "10" || choice == "hm" || choice == "hit" || choice == "hitmarker") return "9";
+\tif (choice == "11" || choice == "hmvol" || choice == "vol") return "hmvol";
+\tif (choice == "12" || choice == "fire") return "10";
+\tif (choice == "13" || choice == "uivol" || choice == "menuvol") return "uivol";
+\tif (choice == "14" || choice == "lang" || choice == "toggle_lang") return "toggle_lang";
+\tif (choice == "reset" || choice == "default" || choice == "all_default") return "all_default";
+\treturn choice;
+};
+
 ::AAA_DmgHud.HandleMenuChoice <- function(p, choice, lang = "cn")
 {
 \tlocal self = ::AAA_DmgHud;
-\tlocal eid = p.GetEntityIndex();
-\tif (choice == "q" || choice == "x" || choice == "exit" || choice == "close")
-\t{
-\t\tif (eid in self._menuUntil) delete self._menuUntil[eid];
-\t\tself.PlayUiSfx(p, "off");
-\t\tClientPrint(p, 5, (lang == "cn") ? "[伤害HUD] 已退出设置菜单 (输入 !dmghud 或 !dh 重新打开)" : "[DmgHUD] Menu closed (type !dmghud or !dh to reopen)");
-\t\treturn true;
-\t}
-\tlocal notice = self.ApplyMenuAction(p, choice, lang);
+\tlocal mapped = self.MapChatMenuChoice(choice);
+\tlocal notice = self.ApplyMenuAction(p, mapped, lang);
 \tif (notice == "") return false;
 \tself.PlayUiSfx(p, self._lastUiSfx);
-\tlocal activeLang = (choice == "12" || choice == "toggle_lang" || choice == "lang") ? self.CFG.menu_lang : lang;
-\tself._menuUntil[eid] <- Time() + 30.0;
-\tself._menuLang[eid] <- activeLang;
+\tlocal activeLang = (mapped == "toggle_lang") ? self.CFG.menu_lang : lang;
+\tself._menuLang[p.GetEntityIndex()] <- activeLang;
 \tself.PrintMenu(p, activeLang, notice);
 \treturn true;
 };
@@ -4745,6 +6192,10 @@ __RING_ENTRIES__
 ::AAA_DmgHud.OnUserCmd <- function(player, rawArg)
 {
 \tlocal self = ::AAA_DmgHud;
+\tlocal now = Time();
+\tif (rawArg == self._lastUccArg && (now - self._lastUccTime) < 0.04) return;
+\tself._lastUccTime = now;
+\tself._lastUccArg = rawArg;
 \tlocal p = self.IsHumanSurvivor(player) ? player : null;
 \tif (p == null)
 \t{
@@ -4805,7 +6256,9 @@ __RING_ENTRIES__
 \tif (notice != "")
 \t{
 \t\tself.PlayUiSfx(p, self._lastUiSfx);
-\t\tClientPrint(p, 5, ((outLang == "cn") ? "[伤害HUD] " : "[DmgHUD] ") + notice);
+\t\tlocal cW = format("%c", 1);
+\t\tlocal cO = format("%c", 4);
+\t\tClientPrint(p, 3, cO + ((outLang == "cn") ? "[伤害HUD] " : "[DmgHUD] ") + cW + notice);
 \t}
 \tif (reopenTarget != "" && reopenTarget != "none")
 \t{
@@ -4813,43 +6266,137 @@ __RING_ENTRIES__
 \t}
 };
 
+::AAA_DmgHud.HandleUserCmdRaw <- function(player, arg)
+{
+\tif (arg == null || typeof(arg) != "string") return false;
+\tlocal trimmed = strip(arg);
+\tif (trimmed.len() >= 3 && trimmed.slice(0, 3).tolower() == "dh,")
+\t{
+\t\tif ("AAA_DmgHud" in getroottable() && "OnUserCmd" in ::AAA_DmgHud)
+\t\t{
+\t\t\t::AAA_DmgHud.OnUserCmd(player, trimmed);
+\t\t\treturn true;
+\t\t}
+\t}
+\treturn false;
+};
+
+::AAA_DmgHud.HandleUserCmdVslib <- function(vplayer, argArray, rawArg)
+{
+\tlocal ent = vplayer;
+\tif (vplayer != null && (typeof(vplayer) == "table" || typeof(vplayer) == "instance"))
+\t{
+\t\ttry { if ("_ent" in vplayer) ent = vplayer._ent; } catch (e) {}
+\t}
+\t::AAA_DmgHud.HandleUserCmdRaw(ent, rawArg);
+};
+
 ::AAA_DmgHud.InstallUserCmdHook <- function()
 {
+\tlocal self = ::AAA_DmgHud;
 \tlocal rt = getroottable();
-\tlocal targets = [];
-\tif ("g_ModeScript" in rt && typeof(rt.g_ModeScript) == "table") targets.append(rt.g_ModeScript);
-\tif ("DirectorScript" in rt && typeof(rt.DirectorScript) == "table"
-\t\t&& "MapScript" in rt.DirectorScript && typeof(rt.DirectorScript.MapScript) == "table")
+
+\t// 1) Left 4 Lib / Left 4 Bots 2 (HooksHub): native registration, zero monkey-patching
+\tif ("HooksHub" in rt && rt.HooksHub != null && "SetUserConsoleCommand" in rt.HooksHub)
 \t{
-\t\tlocal ms = rt.DirectorScript.MapScript;
-\t\tif (targets.len() == 0 || targets[0] != ms) targets.append(ms);
-\t}
-\tforeach (tbl in targets)
-\t{
-\t\tif ("_aaaDmgHudUccWrapped" in tbl && tbl._aaaDmgHudUccWrapped) continue;
-\t\tlocal prevFn = ("UserConsoleCommand" in tbl && typeof(tbl.UserConsoleCommand) == "function") ? tbl.UserConsoleCommand : null;
-\t\ttbl._aaaDmgHudPrevUcc <- prevFn;
-\t\ttbl._aaaDmgHudUccWrapped <- true;
-\t\ttbl.UserConsoleCommand <- function(player, arg)
+\t\ttry
 \t\t{
-\t\t\tif (arg != null && typeof(arg) == "string")
-\t\t\t{
-\t\t\t\tlocal trimmed = strip(arg);
-\t\t\t\tif (trimmed.len() >= 3 && trimmed.slice(0, 3).tolower() == "dh,")
-\t\t\t\t{
-\t\t\t\t\tif ("AAA_DmgHud" in getroottable() && "OnUserCmd" in ::AAA_DmgHud)
-\t\t\t\t\t{
-\t\t\t\t\t\t::AAA_DmgHud.OnUserCmd(player, trimmed);
-\t\t\t\t\t\treturn;
-\t\t\t\t\t}
-\t\t\t\t}
-\t\t\t}
-\t\t\tif ("_aaaDmgHudPrevUcc" in this && this._aaaDmgHudPrevUcc != null)
-\t\t\t{
-\t\t\t\tthis._aaaDmgHudPrevUcc(player, arg);
-\t\t\t}
-\t\t};
+\t\t\trt.HooksHub.SetUserConsoleCommand("AAA_DmgHud", self.HandleUserCmdRaw);
+\t\t\treturn;
+\t\t}
+\t\tcatch (eHh) {}
 \t}
+
+\t// 2) Aim Down Sight Addon [VScript] (3576501343) / L4D2Lxc_HOOKS:
+\t//    Never pollute g_MapScript/g_ModeScript before L4D2Lxc_HOOKS initializes (prevents
+\t//    `delete g_ModeScript["UserConsoleCommand"]` delegate crash in L4D2Lxc_HOOKS).
+\tlocal hasLxc = ("L4D2Lxc_HOOKS" in rt && typeof(rt.L4D2Lxc_HOOKS) == "table" && "AddHooks" in rt.L4D2Lxc_HOOKS);
+\tif (hasLxc)
+\t{
+\t\ttry { rt.L4D2Lxc_HOOKS.AddHooks("OTH", "cmd", "AAA_DmgHud", self.HandleUserCmdRaw); } catch (eLxc) {}
+\t\tif (("Initialized" in rt.L4D2Lxc_HOOKS) && rt.L4D2Lxc_HOOKS.Initialized)
+\t\t{
+\t\t\treturn;
+\t\t}
+\t}
+
+\t// 3) VSLib (LinGe Base 2819659703, LinGe All-in-One 2587952986, Admin System):
+\t//    Register cleanly into ::VSLib.EasyLogic.OnUserCommand (prevents UserConsoleCommand recursion).
+\tif ("VSLib" in rt && typeof(rt.VSLib) == "table" && "EasyLogic" in rt.VSLib && typeof(rt.VSLib.EasyLogic) == "table" && "OnUserCommand" in rt.VSLib.EasyLogic)
+\t{
+\t\ttry
+\t\t{
+\t\t\trt.VSLib.EasyLogic.OnUserCommand.AAA_DmgHud <- self.HandleUserCmdVslib;
+\t\t\treturn;
+\t\t}
+\t\tcatch (eVs) {}
+\t}
+
+\t// If L4D2Lxc_HOOKS is loaded but still waiting for director_base load #2, stay hands-off
+\tif (hasLxc) return;
+
+\t// 4) Universal fallback: wrap ONLY the highest-priority scope, detect brute-force overwrites
+\t//    by comparing against our stored wrapper ref, and chain cleanly down g_MapScript -> root table
+\t//    so amateur mods defining ::UserConsoleCommand are never shadowed or broken.
+\tlocal targetTbl = null;
+\tlocal mapTbl = ("DirectorScript" in rt && typeof(rt.DirectorScript) == "table"
+\t\t&& "MapScript" in rt.DirectorScript && typeof(rt.DirectorScript.MapScript) == "table")
+\t\t? rt.DirectorScript.MapScript
+\t\t: null;
+\tif ("g_ModeScript" in rt && typeof(rt.g_ModeScript) == "table") targetTbl = rt.g_ModeScript;
+\telse if (mapTbl != null) targetTbl = mapTbl;
+\telse targetTbl = rt;
+
+\tif (targetTbl.rawin("UserConsoleCommand") && self._ourUccFn != null && targetTbl.rawget("UserConsoleCommand") == self._ourUccFn)
+\t{
+\t\treturn;
+\t}
+\tlocal chainedPrev = (targetTbl.rawin("UserConsoleCommand") && typeof(targetTbl.rawget("UserConsoleCommand")) == "function")
+\t\t? targetTbl.rawget("UserConsoleCommand")
+\t\t: null;
+\tif (chainedPrev == self._ourUccFn) chainedPrev = null;
+\tlocal wrapperFn = function(player, arg)
+\t{
+\t\tif ("AAA_DmgHud" in getroottable() && ::AAA_DmgHud.HandleUserCmdRaw(player, arg))
+\t\t{
+\t\t\treturn;
+\t\t}
+\t\tif (!("AAA_DmgHud" in getroottable()) || ::AAA_DmgHud._inUccFallback) return;
+\t\tlocal selfFn = ::AAA_DmgHud._ourUccFn;
+\t\t::AAA_DmgHud._inUccFallback = true;
+\t\ttry
+\t\t{
+\t\t\tif (chainedPrev != null && chainedPrev != selfFn)
+\t\t\t{
+\t\t\t\tchainedPrev.call(this, player, arg);
+\t\t\t}
+\t\t\telse
+\t\t\t{
+\t\t\t\tlocal rtNow = getroottable();
+\t\t\t\tlocal msNow = ("DirectorScript" in rtNow && typeof(rtNow.DirectorScript) == "table"
+\t\t\t\t\t&& "MapScript" in rtNow.DirectorScript && typeof(rtNow.DirectorScript.MapScript) == "table")
+\t\t\t\t\t? rtNow.DirectorScript.MapScript
+\t\t\t\t\t: null;
+\t\t\t\tlocal lowerFn = null;
+\t\t\t\tlocal lowerEnv = this;
+\t\t\t\tif (msNow != null && msNow != targetTbl && msNow.rawin("UserConsoleCommand"))
+\t\t\t\t{
+\t\t\t\t\tlocal candMs = msNow.rawget("UserConsoleCommand");
+\t\t\t\t\tif (typeof(candMs) == "function" && candMs != selfFn) { lowerFn = candMs; lowerEnv = msNow; }
+\t\t\t\t}
+\t\t\t\tif (lowerFn == null && rtNow != targetTbl && rtNow.rawin("UserConsoleCommand"))
+\t\t\t\t{
+\t\t\t\t\tlocal candRt = rtNow.rawget("UserConsoleCommand");
+\t\t\t\t\tif (typeof(candRt) == "function" && candRt != selfFn) { lowerFn = candRt; lowerEnv = rtNow; }
+\t\t\t\t}
+\t\t\t\tif (lowerFn != null) lowerFn.call(lowerEnv, player, arg);
+\t\t\t}
+\t\t}
+\t\tcatch (ePrev) {}
+\t\t::AAA_DmgHud._inUccFallback = false;
+\t};
+\tself._ourUccFn = wrapperFn;
+\ttargetTbl.UserConsoleCommand <- wrapperFn;
 };
 
 ::AAA_DmgHud.OnGameEvent_player_say <- function(params)
@@ -4867,7 +6414,6 @@ __RING_ENTRIES__
 \t\tself.EnsureHitmarkerLoaded();
 \t\tself.InstallUserCmdHook();
 \t\tlocal openLang = self.CFG.menu_lang;
-\t\tself._menuUntil[eid] <- Time() + 30.0;
 \t\tself._menuLang[eid] <- openLang;
 \t\tself.PlayUiSfx(p, "nav");
 \t\tself.OpenPopupPage(p, "main", openLang, 0.0);
@@ -4883,7 +6429,6 @@ __RING_ENTRIES__
 \t\t\tself.CFG.menu_lang = "cn";
 \t\t\tself.SavePrefsToDisk();
 \t\t}
-\t\tself._menuUntil[eid] <- Time() + 30.0;
 \t\tself._menuLang[eid] <- "cn";
 \t\tself.PlayUiSfx(p, "nav");
 \t\tself.OpenPopupPage(p, "main", "cn", 0.0);
@@ -4899,7 +6444,6 @@ __RING_ENTRIES__
 \t\t\tself.CFG.menu_lang = "en";
 \t\t\tself.SavePrefsToDisk();
 \t\t}
-\t\tself._menuUntil[eid] <- Time() + 30.0;
 \t\tself._menuLang[eid] <- "en";
 \t\tself.PlayUiSfx(p, "nav");
 \t\tself.OpenPopupPage(p, "main", "en", 0.0);
@@ -4916,11 +6460,6 @@ __RING_ENTRIES__
 \t\tlocal arg = strip(txt.slice(8));
 \t\tif (self.HandleMenuChoice(p, arg, self.CFG.menu_lang)) return;
 \t}
-\tif ((eid in self._menuUntil) && Time() <= self._menuUntil[eid])
-\t{
-\t\tlocal curLang = (eid in self._menuLang) ? self._menuLang[eid] : "cn";
-\t\tif (self.HandleMenuChoice(p, txt, curLang)) return;
-\t}
 
 \tif (txt == "!hmvol" || txt == "!hmvol 100" || txt == "!hmvol 75" || txt == "!hmvol 50" || txt == "!hmvol 25" || txt == "!hmvol 0")
 \t{
@@ -4929,7 +6468,7 @@ __RING_ENTRIES__
 \t\tif (msgV != "")
 \t\t{
 \t\t\tself.PlayUiSfx(p, self._lastUiSfx);
-\t\t\tClientPrint(p, 5, ((self.CFG.menu_lang == "cn") ? "[伤害HUD] " : "[DmgHUD] ") + msgV);
+\t\t\tClientPrint(p, 3, format("%c", 4) + ((self.CFG.menu_lang == "cn") ? "[伤害HUD] " : "[DmgHUD] ") + format("%c", 1) + msgV);
 \t\t}
 \t\treturn;
 \t}
@@ -4939,7 +6478,7 @@ __RING_ENTRIES__
 \t\tif (msgU != "")
 \t\t{
 \t\t\tself.PlayUiSfx(p, self._lastUiSfx);
-\t\t\tClientPrint(p, 5, ((self.CFG.menu_lang == "cn") ? "[伤害HUD] " : "[DmgHUD] ") + msgU);
+\t\t\tClientPrint(p, 3, format("%c", 4) + ((self.CFG.menu_lang == "cn") ? "[伤害HUD] " : "[DmgHUD] ") + format("%c", 1) + msgU);
 \t\t}
 \t\treturn;
 \t}
@@ -4955,7 +6494,7 @@ __RING_ENTRIES__
 \t\tif (msgUv != "")
 \t\t{
 \t\t\tself.PlayUiSfx(p, self._lastUiSfx);
-\t\t\tClientPrint(p, 5, ((self.CFG.menu_lang == "cn") ? "[伤害HUD] " : "[DmgHUD] ") + msgUv);
+\t\t\tClientPrint(p, 3, format("%c", 4) + ((self.CFG.menu_lang == "cn") ? "[伤害HUD] " : "[DmgHUD] ") + format("%c", 1) + msgUv);
 \t\t}
 \t\treturn;
 \t}
@@ -4966,9 +6505,10 @@ __RING_ENTRIES__
 \t}
 \telse if (txt == "!dmg" || txt == "!dmg status")
 \t{
-\t\tClientPrint(p, 5, format("[DmgHud %s] %s | outline=%s hud=%s(%s:%s@%s) size=%d common=%s hp=%s | 击杀=%d 特感=%d 高危=%d 爆头=%d | 设置菜单:!dh / !dmghud",
+\t\tClientPrint(p, 5, format("[DmgHud %s] %s | mode=%s outline=%s hud=%s(%s:%s@%s) size=%d common=%s si=%s hp=%s | 击杀=%d 特感=%d 高危=%d 爆头=%d | 设置菜单:!dh / !dmghud",
 \t\t\tself.VERSION,
 \t\t\tself.CFG.enabled ? "ON" : "OFF",
+\t\t\tself.NormalizePopupMode(self.CFG.popup_mode),
 \t\t\tself.GetStyle(),
 \t\t\tself.CFG.hud_enabled ? "ON" : "OFF",
 \t\t\tself.CFG.hud_mode,
@@ -4976,8 +6516,50 @@ __RING_ENTRIES__
 \t\t\tself.CFG.hud_scale,
 \t\t\tself.CFG.size_bias,
 \t\t\tself.CFG.show_common_dmg ? "ON" : "OFF",
+\t\t\tself.CFG.show_si_dmg ? "ON" : "OFF",
 \t\t\tself.CFG.show_target_hp ? "ON" : "OFF",
 \t\t\tst.kills, st.siKills, st.hiKills, st.hs));
+\t}
+\telse if (txt == "!dmg skull" || txt == "!dmg skulls" || txt == "!dmg mode all" || txt == "!dmg mode kill" || txt == "!dmg mode skull" || txt == "!dmg num on" || txt == "!dmg num off" || txt == "!dmg numbers on" || txt == "!dmg numbers off")
+\t{
+\t\tlocal nxtPm = self.NormalizePopupMode(self.CFG.popup_mode);
+\t\tif (txt == "!dmg mode all" || txt == "!dmg num on" || txt == "!dmg numbers on") nxtPm = "all";
+\t\telse if (txt == "!dmg mode kill") nxtPm = "kill";
+\t\telse if (txt == "!dmg mode skull" || txt == "!dmg num off" || txt == "!dmg numbers off") nxtPm = "skull";
+\t\telse nxtPm = (nxtPm == "skull") ? "all" : "skull";
+\t\tself.CFG.popup_mode = nxtPm;
+\t\tself.SavePrefsToDisk();
+\t\tClientPrint(p, 5, format("[DmgHud] 3D 飘字内容 -> %s (%s，已永久保存)",
+\t\t\tself.GetPopupModeLabel(nxtPm, "cn"),
+\t\t\tself.GetPopupModeLabel(nxtPm, "en")));
+\t}
+\telse if (txt == "!dmg common" || txt == "!dmg common on" || txt == "!dmg common off")
+\t{
+\t\tif (txt == "!dmg common on") self.CFG.show_common_dmg = true;
+\t\telse if (txt == "!dmg common off") self.CFG.show_common_dmg = false;
+\t\telse self.CFG.show_common_dmg = !self.CFG.show_common_dmg;
+\t\tself.SavePrefsToDisk();
+\t\tClientPrint(p, 5, format("[DmgHud] 普通感染者 3D 飘字 -> %s | 当前目标: %s (已永久保存)",
+\t\t\tself.CFG.show_common_dmg ? "开 (ON)" : "关 (OFF)",
+\t\t\tself.GetDmgTargetLabel(self.CFG.menu_lang)));
+\t}
+\telse if (txt == "!dmg si" || txt == "!dmg si on" || txt == "!dmg si off" || txt == "!dmg special" || txt == "!dmg special on" || txt == "!dmg special off")
+\t{
+\t\tif (txt.find(" on") != null) self.CFG.show_si_dmg = true;
+\t\telse if (txt.find(" off") != null) self.CFG.show_si_dmg = false;
+\t\telse self.CFG.show_si_dmg = !self.CFG.show_si_dmg;
+\t\tself.SavePrefsToDisk();
+\t\tClientPrint(p, 5, format("[DmgHud] 特感/Boss 3D 飘字 -> %s | 当前目标: %s (已永久保存)",
+\t\t\tself.CFG.show_si_dmg ? "开 (ON)" : "关 (OFF)",
+\t\t\tself.GetDmgTargetLabel(self.CFG.menu_lang)));
+\t}
+\telse if (txt == "!dmg target all" || txt == "!dmg target si" || txt == "!dmg target common")
+\t{
+\t\tif (txt == "!dmg target all") { self.CFG.show_common_dmg = true; self.CFG.show_si_dmg = true; }
+\t\telse if (txt == "!dmg target si") { self.CFG.show_common_dmg = false; self.CFG.show_si_dmg = true; }
+\t\telse { self.CFG.show_common_dmg = true; self.CFG.show_si_dmg = false; }
+\t\tself.SavePrefsToDisk();
+\t\tClientPrint(p, 5, "[DmgHud] 飘字目标 -> " + self.GetDmgTargetLabel(self.CFG.menu_lang) + " (已永久保存)");
 \t}
 \telse if (txt == "!dmg off")
 \t{
@@ -4989,7 +6571,7 @@ __RING_ENTRIES__
 \t\t}
 \t\tself._activePopups = [];
 \t\tself.SavePrefsToDisk();
-\t\tClientPrint(p, 5, "[DmgHud] 已关闭 3D 伤害与击杀飘字 (已永久保存)");
+\t\tClientPrint(p, 5, "[DmgHud] 已关闭 3D 伤害飘字 (底部计数栏仍正常计分，已永久保存)");
 \t}
 \telse if (txt == "!dmg on")
 \t{
@@ -5013,16 +6595,26 @@ __RING_ENTRIES__
 \telse if (txt == "!dmg hud on" || txt == "!dmg center on")
 \t{
 \t\tself.CFG.hud_enabled = true;
+\t\tself._autoYieldHud = false;
+\t\tself._userForcedHud = true;
+\t\tif (self._extHasKillConflict) self.CFG.hud_force = true;
 \t\tself.UpdateScriptedHud(true);
 \t\tself.SavePrefsToDisk();
-\t\tClientPrint(p, 5, "[DmgHud] 已开启常驻计数 HUD (" + self.FormatCounterText(st) + ")");
+\t\tClientPrint(p, 5, self._extHasKillConflict
+\t\t\t? ("[DmgHud] 已开启常驻计数 HUD (已覆盖外部 HUD 并永久保存，输入 !dmg hud off 或 !dh 7 关闭即可切回 | " + self.FormatCounterText(st) + ")")
+\t\t\t: ("[DmgHud] 已开启常驻计数 HUD (" + self.FormatCounterText(st) + ")"));
 \t}
 \telse if (txt == "!dmg hud off" || txt == "!dmg center off")
 \t{
 \t\tself.CFG.hud_enabled = false;
+\t\tself._autoYieldHud = false;
+\t\tself._userForcedHud = false;
+\t\tself.CFG.hud_force = false;
 \t\tself.UpdateScriptedHud(true);
 \t\tself.SavePrefsToDisk();
-\t\tClientPrint(p, 5, "[DmgHud] 已关闭常驻计数 HUD (已永久保存)");
+\t\tClientPrint(p, 5, self._extHasKillConflict
+\t\t\t? "[DmgHud] 已关闭常驻计数 HUD (已自动切回外部 HUD，已永久保存)"
+\t\t\t: "[DmgHud] 已关闭常驻计数 HUD (已永久保存)");
 \t}
 \telse if (txt == "!dmg hudmode kills" || txt == "!dmg hudmode hs" || txt == "!dmg hudmode head" || txt == "!dmg hudmode si" || txt == "!dmg hudmode special")
 \t{
@@ -5076,15 +6668,16 @@ __RING_ENTRIES__
 \t\tself.UpdateScriptedHud(true);
 \t\tlocal chAfter = self.ReadChallengeFlag(gr);
 \t\tlocal slots = self.GetHudSlotIds();
-\t\tlocal f02 = self.ReadHudPropInt(gr, "m_iScriptedHUDFlags", slots[0]);
-\t\tlocal f07 = self.ReadHudPropInt(gr, "m_iScriptedHUDFlags", slots[5]);
-\t\tlocal f11 = self.ReadHudPropInt(gr, "m_iScriptedHUDFlags", slots[9]);
-\t\tlocal f14 = self.ReadHudPropInt(gr, "m_iScriptedHUDFlags", slots[12]);
+\t\tlocal slotHm = self.ResolveHudConst("HUD_SCORE_1", 11);
+\t\tlocal f01 = self.ReadHudPropInt(gr, "m_iScriptedHUDFlags", slots[0]);
+\t\tlocal f06 = self.ReadHudPropInt(gr, "m_iScriptedHUDFlags", slots[5]);
+\t\tlocal f10 = self.ReadHudPropInt(gr, "m_iScriptedHUDFlags", slots[9]);
+\t\tlocal fHm = self.ReadHudPropInt(gr, "m_iScriptedHUDFlags", slotHm);
 \t\tlocal cvStr = "?";
 \t\tlocal cv2Str = "?";
 \t\ttry { cvStr = Convars.GetClientConvarValue("__HUD_CVAR_PACKED__", p.GetEntityIndex()); } catch (e5) {}
 \t\ttry { cv2Str = format("%.6f", Convars.GetFloat("__HUD_CVAR_PACKED_2__")); } catch (e6) {}
-\t\tClientPrint(p, 5, format("[DmgHudChk %s %s] fn=%d/%d ch=%d->%d intro=%d primed=%d ci=%d si=%d hi=%d cmds=%d cv='%s/%s' s02=0x%X s07=0x%X s11=0x%X s14=0x%X err='%s'",
+\t\tClientPrint(p, 5, format("[DmgHudChk %s %s] fn=%d/%d ch=%d->%d intro=%d primed=%d ci=%d si=%d hi=%d cmds=%d cv='%s/%s' s01=0x%X s06=0x%X s10=0x%X s11=0x%X ext=%d/%d yld=%d cfl=%d err='%s'",
 \t\t\tself.VERSION,
 \t\t\tself.CFG.hud_scale,
 \t\t\t("HUDSetLayout" in rt) ? 1 : 0,
@@ -5093,7 +6686,7 @@ __RING_ENTRIES__
 \t\t\tself._hudSuppressed ? 1 : 0,
 \t\t\tself._hudPrimed ? 1 : 0,
 \t\t\tself._cmdLastCi, self._cmdLastSi, self._cmdLastHi, self._cmdSentCount, cvStr, cv2Str,
-\t\t\tf02, f07, f11, f14,
+\t\t\tf01, f06, f10, fHm, self._extHudFields.len(), self._extHudPlace.len(), self._autoYieldHud ? 1 : 0, self._hudConflictSlot,
 \t\t\t(self._hudErr != "" ? self._hudErr : prevErr)));
 \t}
 \telse if (txt == "!dmg size s")
@@ -5159,12 +6752,12 @@ __RING_ENTRIES__
 ::AAA_DmgHud.EnsureHitmarkerLoaded();
 ::AAA_DmgHud.HydrateConnectedPlayers();
 ::AAA_DmgHud.EnsureHooks();
-::AAA_DmgHud.InstallUserCmdHook();
+::AAA_DmgHud.EnsureHudProxyHook();
 ::AAA_DmgHud.EnsureThinker();
-::AAA_DmgHud.UpdateScriptedHud(true);
 ::AAA_DmgHud.EnsureHudGuard();
-::AAA_DmgHud.ScheduleCode("::AAA_DmgHud.InitCampaignFromSave(); ::AAA_DmgHud.EnsureHitmarkerLoaded(); ::AAA_DmgHud.HydrateConnectedPlayers(); ::AAA_DmgHud.EnsureHooks(); ::AAA_DmgHud.InstallUserCmdHook(); ::AAA_DmgHud.EnsureThinker(); ::AAA_DmgHud.EnsureWarmPool(16, 6); ::AAA_DmgHud.UpdateScriptedHud(true); ::AAA_DmgHud.EnsureHudGuard();", 0.35);
-::AAA_DmgHud.ScheduleCode("::AAA_DmgHud.InstallUserCmdHook(); ::AAA_DmgHud.UpdateScriptedHud(true);", 1.50);
+::AAA_DmgHud.ScheduleCode("::AAA_DmgHud.InitCampaignFromSave(); ::AAA_DmgHud.EnsureHitmarkerLoaded(); ::AAA_DmgHud.HydrateConnectedPlayers(); ::AAA_DmgHud.EnsureHooks(); ::AAA_DmgHud.EnsureThinker(); ::AAA_DmgHud.EnsureWarmPool(16, 6); ::AAA_DmgHud.UpdateScriptedHud(true); ::AAA_DmgHud.EnsureHudGuard();", 0.35);
+::AAA_DmgHud.ScheduleCode("::AAA_DmgHud.InstallUserCmdHook();", 0.50);
+::AAA_DmgHud.ScheduleCode("::AAA_DmgHud.InstallUserCmdHook(); ::AAA_DmgHud.UpdateScriptedHud(true);", 1.60);
 printl("[AAA_DmgHud] Ready " + ::AAA_DmgHud.VERSION + " (120Hz 3D Sprite + 120Hz GPU Triple-Skull HUD)");
 '''
     script = (
@@ -5204,7 +6797,10 @@ def main() -> int:
         **build_shared_asset_entries(all_frames, all_rings),
     }
 
-    build_and_deploy_vpk(VPK_NAME, DEV_DIR, entries)
+    from vpk_writer import write_vpk_v1
+    out_dir = MODULE_DIR.parents[1] / "dist"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    write_vpk_v1(entries, out_dir / VPK_NAME)
     print(f"Built {VPK_NAME} ({VERSION_TAG}) with {len(entries)} entries ({len(OUTLINE_STYLES)} outline styles + {RING_STEPS + 1}-step HP rings + triple-skull HUD)")
     return 0
 

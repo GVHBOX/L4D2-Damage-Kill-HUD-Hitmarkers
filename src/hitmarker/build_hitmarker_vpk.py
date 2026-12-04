@@ -24,6 +24,12 @@ from PIL import Image, ImageDraw
 
 PROJECT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = PROJECT_DIR.parents[1]
+_SHARED_DIR = PROJECT_DIR.parent / "shared"
+if _SHARED_DIR.is_dir() and str(_SHARED_DIR) not in sys.path:
+    sys.path.insert(0, str(_SHARED_DIR))
+from vpk_writer import parse_vpk_index  # noqa: E402
+from vtf_dxt5 import encode_vtf_dxt5  # noqa: E402
+
 ASSETS_DIR = PROJECT_DIR / "assets"
 SFX_DIR = ASSETS_DIR / "sfx"
 MOD_VPK = REPO_ROOT / "dist" / "[Script_Local]_AAA_Hitmarker_Feedback.vpk"
@@ -254,7 +260,6 @@ def build_shared_shader_vmt() -> bytes:
 \t$nocull 1
 \t$nofog 1
 \t$nomip 1
-\t$nocompress 1
 \t$nolod 1
 \t$nodecal 1
 \t$translucent 1
@@ -599,6 +604,7 @@ __BODY_POOL_LINES__
 \t\t_pointCmd = null,
 \t\t_sndIdx = { body = 0, head = 0, si = 0 },
 
+\t\t_pState = {},
 \t\t_markerCount = RandomInt(10, 800),
 \t\t_seq = 0,
 \t\t_lastBodySnd = 0.0,
@@ -629,6 +635,7 @@ __BODY_POOL_LINES__
 \t\t_clearDeadline = 0.0,
 \t};
 }
+if (!("_pState" in ::AAA_Hitmarker)) ::AAA_Hitmarker._pState <- {};
 if (!("_precachedSounds" in ::AAA_Hitmarker)) ::AAA_Hitmarker._precachedSounds <- false;
 if (!("_precachedVols" in ::AAA_Hitmarker)) ::AAA_Hitmarker._precachedVols <- {};
 if (!("_prevSoundVol" in ::AAA_Hitmarker)) ::AAA_Hitmarker._prevSoundVol <- 50;
@@ -775,22 +782,61 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 \tself.EnsurePointCmd();
 };
 
+::AAA_Hitmarker.GetPlayerState <- function(player)
+{
+\tlocal self = ::AAA_Hitmarker;
+\tif (player == null || !player.IsValid()) return null;
+\tlocal idx = player.GetEntityIndex();
+\tif (!(idx in self._pState))
+\t{
+\t\tself._pState[idx] <- {
+\t\t\tplayer = player,
+\t\t\tmarkerCount = RandomInt(10, 800),
+\t\t\tlastTier = 0,
+\t\t\tlastTierTime = 0.0,
+\t\t\tlastBodySnd = 0.0,
+\t\t\tlastHeadSnd = 0.0,
+\t\t\tlastKillSnd = 0.0,
+\t\t\tlastFireDot = -99.0,
+\t\t\tclearDeadline = 0.0,
+\t\t\tpendingTier = 0,
+\t\t\tpendingHeadshot = false,
+\t\t\tpendingSiKill = false,
+\t\t};
+\t}
+\tlocal st = self._pState[idx];
+\tst.player = player;
+\treturn st;
+};
+
 ::AAA_Hitmarker.CheckClearDecimal <- function()
 {
 \tlocal self = ::AAA_Hitmarker;
 \tself._clearScheduled = false;
 \tif (!self.CFG.enabled || !self.CFG.enable_visual) return;
-\tlocal rem = self._clearDeadline - Time();
-\tif (rem > 0.02)
+\tlocal now = Time();
+\tlocal nextRem = -1.0;
+\tforeach (_, st in self._pState)
+\t{
+\t\tif (st.clearDeadline <= 0.0) continue;
+\t\tlocal rem = st.clearDeadline - now;
+\t\tif (rem > 0.02)
+\t\t{
+\t\t\tif (nextRem < 0.0 || rem < nextRem) nextRem = rem;
+\t\t}
+\t\telse
+\t\t{
+\t\t\tst.clearDeadline = 0.0;
+\t\t\tif (st.player != null && st.player.IsValid())
+\t\t\t{
+\t\t\t\tself.SendClientCmd(st.player, "name2 " + st.markerCount + ";", 0.0);
+\t\t\t}
+\t\t}
+\t}
+\tif (nextRem > 0.0)
 \t{
 \t\tself._clearScheduled = true;
-\t\tself.ScheduleCode("::AAA_Hitmarker.CheckClearDecimal()", rem + 0.02);
-\t\treturn;
-\t}
-\tlocal host = GetListenServerHost();
-\tif (host != null && host.IsValid())
-\t{
-\t\tself.SendClientCmd(host, "name2 " + self._markerCount + ";", 0.0);
+\t\tself.ScheduleCode("::AAA_Hitmarker.CheckClearDecimal()", nextRem + 0.02);
 \t}
 };
 
@@ -799,6 +845,8 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 \tlocal self = ::AAA_Hitmarker;
 \tif (!self.CFG.enabled) return;
 \tif (!self.IsLocalHumanSurvivor(player)) return;
+\tlocal st = self.GetPlayerState(player);
+\tif (st == null) return;
 
 \tself.Init();
 \tlocal now = Time();
@@ -806,17 +854,21 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 
 \tif (self.CFG.enable_visual)
 \t{
-\t\tlocal allowVisual = (tier >= self._lastTier) || ((now - self._lastTierTime) >= self.CFG.priority_hold);
+\t\tlocal allowVisual = (tier >= st.lastTier) || ((now - st.lastTierTime) >= self.CFG.priority_hold);
 \t\tif (allowVisual)
 \t\t{
+\t\t\tst.lastTier = tier;
+\t\t\tst.lastTierTime = now;
 \t\t\tself._lastTier = tier;
 \t\t\tself._lastTierTime = now;
 \t\t\tself._seq += 1;
 \t\t\tself._dbgVis += 1;
-\t\t\tself._markerCount = (self._markerCount % 899) + 1;
-\t\t\tlocal valStr = self._markerCount + "." + tier + "5";
+\t\t\tst.markerCount = (st.markerCount % 899) + 1;
+\t\t\tself._markerCount = st.markerCount;
+\t\t\tlocal valStr = st.markerCount + "." + tier + "5";
 \t\t\tcmd += ("name2 " + valStr + ";");
-\t\t\tself._clearDeadline = now + 0.85;
+\t\t\tst.clearDeadline = now + 0.85;
+\t\t\tself._clearDeadline = st.clearDeadline;
 \t\t\tif (!self._clearScheduled)
 \t\t\t{
 \t\t\t\tself._clearScheduled = true;
@@ -831,23 +883,23 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 \t\tlocal sndKind = null;
 \t\tif (tier == self.TIERS.SI_KILL || isSpecialKill)
 \t\t{
-\t\t\tif ((now - self._lastKillSnd) >= 0.055)
+\t\t\tif ((now - st.lastKillSnd) >= 0.055)
 \t\t\t{
-\t\t\t\tself._lastKillSnd = now;
+\t\t\t\tst.lastKillSnd = now;
 \t\t\t\tsndKind = "si";
 \t\t\t}
 \t\t}
 \t\telse if (tier == self.TIERS.HEAD || isHeadshot)
 \t\t{
-\t\t\tif ((now - self._lastHeadSnd) >= 0.045)
+\t\t\tif ((now - st.lastHeadSnd) >= 0.045)
 \t\t\t{
-\t\t\t\tself._lastHeadSnd = now;
+\t\t\t\tst.lastHeadSnd = now;
 \t\t\t\tsndKind = "head";
 \t\t\t}
 \t\t}
-\t\telse if ((now - self._lastBodySnd) >= self.CFG.sound_cooldown)
+\t\telse if ((now - st.lastBodySnd) >= self.CFG.sound_cooldown)
 \t\t{
-\t\t\tself._lastBodySnd = now;
+\t\t\tst.lastBodySnd = now;
 \t\t\tsndKind = "body";
 \t\t}
 \t\tif (sndKind != null)
@@ -868,21 +920,36 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 \t}
 };
 
+::AAA_Hitmarker.DispatchByIndex <- function(entIdx, tier, isHeadshot, isSpecialKill)
+{
+\tlocal self = ::AAA_Hitmarker;
+\tlocal p = null;
+\ttry { p = EntIndexToHScript(entIdx); } catch (e) {}
+\tif (p == null || !p.IsValid())
+\t{
+\t\ttry { p = GetListenServerHost(); } catch (e2) {}
+\t}
+\tif (p != null && p.IsValid()) self.Dispatch(p, tier, isHeadshot, isSpecialKill);
+};
+
 ::AAA_Hitmarker.FlushTick <- function()
 {
 \tlocal self = ::AAA_Hitmarker;
 \tself._flushScheduled = false;
-\tlocal p = self._pendingPlayer;
-\tlocal t = self._pendingTier;
-\tlocal hs = self._pendingHeadshot;
-\tlocal si = self._pendingSiKill;
-\tself._pendingPlayer = null;
-\tself._pendingTier = 0;
-\tself._pendingHeadshot = false;
-\tself._pendingSiKill = false;
-\tif (p != null && t > 0)
+\tforeach (_, st in self._pState)
 \t{
-\t\tself.Dispatch(p, t, hs, si);
+\t\tif (st.pendingTier <= 0) continue;
+\t\tlocal p = st.player;
+\t\tlocal t = st.pendingTier;
+\t\tlocal hs = st.pendingHeadshot;
+\t\tlocal si = st.pendingSiKill;
+\t\tst.pendingTier = 0;
+\t\tst.pendingHeadshot = false;
+\t\tst.pendingSiKill = false;
+\t\tif (p != null && p.IsValid() && t > 0)
+\t\t{
+\t\t\tself.Dispatch(p, t, hs, si);
+\t\t}
 \t}
 };
 
@@ -891,12 +958,13 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 \tlocal self = ::AAA_Hitmarker;
 \tif (!self.CFG.enabled) return;
 \tif (!self.IsLocalHumanSurvivor(attacker)) return;
+\tlocal st = self.GetPlayerState(attacker);
+\tif (st == null) return;
 
 \tself._dbgHits += 1;
-\tself._pendingPlayer = attacker;
-\tif (tier > self._pendingTier) self._pendingTier = tier;
-\tif (isHeadshot) self._pendingHeadshot = true;
-\tif (isSpecialKill) self._pendingSiKill = true;
+\tif (tier > st.pendingTier) st.pendingTier = tier;
+\tif (isHeadshot) st.pendingHeadshot = true;
+\tif (isSpecialKill) st.pendingSiKill = true;
 
 \tif (!self._flushScheduled)
 \t{
@@ -949,11 +1017,14 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 \t\t\treturn false;
 \t\t}
 \t\tlocal now = Time();
-\t\tif ((now - self._lastFireDot) < self.CFG.fire_cooldown)
+\t\tlocal st = self.GetPlayerState(attacker);
+\t\tlocal lastFd = (st != null) ? st.lastFireDot : self._lastFireDot;
+\t\tif ((now - lastFd) < self.CFG.fire_cooldown)
 \t\t{
 \t\t\tself._dbgFireBlocked += 1;
 \t\t\treturn false;
 \t\t}
+\t\tif (st != null) st.lastFireDot = now;
 \t\tself._lastFireDot = now;
 \t\tself._dbgFirePassed += 1;
 \t\treturn true;
@@ -981,6 +1052,7 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 {
 \tlocal self = ::AAA_Hitmarker;
 \tself._pointCmd = null;
+\tself._pState = {};
 \tself._seq += 1;
 \tself._lastTier = 0;
 \tself._lastTierTime = 0.0;
@@ -1017,7 +1089,9 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 \tif (self.IsLocalHumanSurvivor(p))
 \t{
 \t\tself.Init();
-\t\tself.SendClientCmd(p, "name2 " + self._markerCount + ";", 0.15);
+\t\tlocal st = self.GetPlayerState(p);
+\t\tlocal mc = (st != null) ? st.markerCount : self._markerCount;
+\t\tself.SendClientCmd(p, "name2 " + mc + ";", 0.15);
 \t}
 };
 
@@ -1110,12 +1184,13 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 {
 \tlocal self = ::AAA_Hitmarker;
 \tif (!self.IsLocalHumanSurvivor(p)) return;
-\tself._lastTier = 0;
-\tself._lastTierTime = 0.0;
-\tself.ScheduleCode("::AAA_Hitmarker.Dispatch(GetListenServerHost(), 1, false, false)", 0.05);
-\tself.ScheduleCode("::AAA_Hitmarker.Dispatch(GetListenServerHost(), 2, true, false)", 0.40);
-\tself.ScheduleCode("::AAA_Hitmarker.Dispatch(GetListenServerHost(), 1, false, false)", 0.75);
-\tself.ScheduleCode("::AAA_Hitmarker.Dispatch(GetListenServerHost(), 3, false, true)", 1.45);
+\tlocal st = self.GetPlayerState(p);
+\tif (st != null) { st.lastTier = 0; st.lastTierTime = 0.0; }
+\tlocal idx = p.GetEntityIndex();
+\tself.ScheduleCode("::AAA_Hitmarker.DispatchByIndex(" + idx + ", 1, false, false)", 0.05);
+\tself.ScheduleCode("::AAA_Hitmarker.DispatchByIndex(" + idx + ", 2, true, false)", 0.40);
+\tself.ScheduleCode("::AAA_Hitmarker.DispatchByIndex(" + idx + ", 1, false, false)", 0.75);
+\tself.ScheduleCode("::AAA_Hitmarker.DispatchByIndex(" + idx + ", 3, false, true)", 1.45);
 };
 
 ::AAA_Hitmarker.SyncPrefsToDmgHud <- function()
@@ -1149,11 +1224,19 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 \t\t{
 \t\t\tself._flushScheduled = false;
 \t\t\tself._clearScheduled = false;
-\t\t\tself._pendingPlayer = null;
-\t\t\tself._pendingTier = 0;
-\t\t\tself._pendingHeadshot = false;
-\t\t\tself._pendingSiKill = false;
-\t\t\tself.SendClientCmd(p, "name2 " + self._markerCount + ";", 0.0);
+\t\t\tforeach (_, st in self._pState)
+\t\t\t{
+\t\t\t\tst.pendingTier = 0;
+\t\t\t\tst.pendingHeadshot = false;
+\t\t\t\tst.pendingSiKill = false;
+\t\t\t\tst.clearDeadline = 0.0;
+\t\t\t\tif (st.player != null && st.player.IsValid())
+\t\t\t\t{
+\t\t\t\t\tself.SendClientCmd(st.player, "name2 " + st.markerCount + ";", 0.0);
+\t\t\t\t}
+\t\t\t}
+\t\t\tlocal stP = self.GetPlayerState(p);
+\t\t\tself.SendClientCmd(p, "name2 " + ((stP != null) ? stP.markerCount : self._markerCount) + ";", 0.0);
 \t\t}
 \t\tself.SyncPrefsToDmgHud();
 \t\tif ("AAA_DmgHud" in getroottable() && "UpdateScriptedHud" in ::AAA_DmgHud) ::AAA_DmgHud.UpdateScriptedHud(true);
@@ -1203,16 +1286,17 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 \t{
 \t\tlocal nBody = self.CFG.snd_body_pool.len();
 \t\tClientPrint(p, 5, "[Hitmarker __VERSION_TAG__] " + nBody + "-Way Drum Body -> Head MW Crunch -> SI Helmet Thump");
-\t\tself._lastTier = 0;
-\t\tself._lastTierTime = 0.0;
+\t\tlocal st = self.GetPlayerState(p);
+\t\tif (st != null) { st.lastTier = 0; st.lastTierTime = 0.0; }
+\t\tlocal idx = p.GetEntityIndex();
 \t\tfor (local i = 0; i < nBody; i += 1)
 \t\t{
 \t\t\tlocal t = i * 0.22;
 \t\t\tif (i == 0) self.Dispatch(p, self.TIERS.BODY, false, false);
-\t\t\telse self.ScheduleCode("::AAA_Hitmarker.Dispatch(GetListenServerHost(), 1, false, false)", t);
+\t\t\telse self.ScheduleCode("::AAA_Hitmarker.DispatchByIndex(" + idx + ", 1, false, false)", t);
 \t\t}
-\t\tself.ScheduleCode("::AAA_Hitmarker.Dispatch(GetListenServerHost(), 2, true, false)", nBody * 0.22 + 0.20);
-\t\tself.ScheduleCode("::AAA_Hitmarker.Dispatch(GetListenServerHost(), 3, false, true)", nBody * 0.22 + 0.62);
+\t\tself.ScheduleCode("::AAA_Hitmarker.DispatchByIndex(" + idx + ", 2, true, false)", nBody * 0.22 + 0.20);
+\t\tself.ScheduleCode("::AAA_Hitmarker.DispatchByIndex(" + idx + ", 3, false, true)", nBody * 0.22 + 0.62);
 \t}
 };
 
@@ -1220,12 +1304,27 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 {
 \tlocal self = ::AAA_Hitmarker;
 \tif (self._dbgHits > 0) return;
-\tlocal host = null;
-\ttry { host = GetListenServerHost(); } catch (e) {}
-\tif (self.IsLocalHumanSurvivor(host))
+\tself.Init();
+\tlocal p = null;
+\tlocal primedAny = false;
+\twhile ((p = Entities.FindByClassname(p, "player")) != null)
 \t{
-\t\tself.Init();
-\t\tself.SendClientCmd(host, "name2 " + self._markerCount + ";", 0.0);
+\t\tif (self.IsLocalHumanSurvivor(p))
+\t\t{
+\t\t\tlocal st = self.GetPlayerState(p);
+\t\t\tself.SendClientCmd(p, "name2 " + ((st != null) ? st.markerCount : self._markerCount) + ";", 0.0);
+\t\t\tprimedAny = true;
+\t\t}
+\t}
+\tif (!primedAny)
+\t{
+\t\tlocal host = null;
+\t\ttry { host = GetListenServerHost(); } catch (e) {}
+\t\tif (self.IsLocalHumanSurvivor(host))
+\t\t{
+\t\t\tlocal stH = self.GetPlayerState(host);
+\t\t\tself.SendClientCmd(host, "name2 " + ((stH != null) ? stH.markerCount : self._markerCount) + ";", 0.0);
+\t\t}
 \t}
 };
 
@@ -1311,7 +1410,7 @@ def is_game_running() -> bool:
 def build_elem00_hitmarker_vmt() -> bytes:
     """Plain UnlitGeneric float-typed Material Proxy driving 91-frame combined 3-tier Hitmarker on Elem00Im.
 
-    Frame layout (256x256 BGRA8888, 91 frames total, stride = 30 per tier):
+    Frame layout (256x256 DXT5, 91 frames total, stride = 30 per tier):
       - Frame  0:     100% transparent idle/blank frame (zero $alpha proxy needed!)
       - Frames 1..30: Tier 1 White Body X (27 active frames + 3 blank tail)
       - Frames 31..60: Tier 2 Red Headshot X (29 active frames + 1 blank tail)
@@ -1331,7 +1430,6 @@ def build_elem00_hitmarker_vmt() -> bytes:
         '\t"$nocull"\t\t\t1\n'
         '\t"$nofog"\t\t\t1\n'
         '\t"$nomip"\t\t\t1\n'
-        '\t"$nocompress"\t\t1\n'
         '\t"$nolod"\t\t\t1\n'
         '\t"$nodecal"\t\t\t1\n'
         '\t"$additive"\t\t\t0\n'
@@ -1531,20 +1629,20 @@ def build_shared_asset_entries(
             combined_frames.extend(tier_frames)
             combined_frames.extend([blank] * (stride - len(tier_frames)))
         assert len(combined_frames) == 91
-        entries["materials/vgui/aaa_dmg_hud/hitmarker_anim.vtf"] = encode_multiframe_vtf_bgra8888(combined_frames)
+        entries["materials/vgui/aaa_dmg_hud/hitmarker_anim.vtf"] = encode_vtf_dxt5(combined_frames)
         entries["materials/vgui/aaa_dmg_hud/hitmarker_anim.vmt"] = build_elem00_hitmarker_vmt()
     else:
         entries.update({
             "materials/aaa_hitmarker/shared_shader.vmt": build_shared_shader_vmt(),
-            "materials/aaa_hitmarker/hm_body.vtf": encode_multiframe_vtf_bgra8888(body_frames),
+            "materials/aaa_hitmarker/hm_body.vtf": encode_vtf_dxt5(body_frames),
             "materials/aaa_hitmarker/hm_body.vmt": build_patch_vmt(
                 "aaa_hitmarker/hm_body", 1, len(body_frames), ANIM_FPS
             ),
-            "materials/aaa_hitmarker/hm_head.vtf": encode_multiframe_vtf_bgra8888(head_frames),
+            "materials/aaa_hitmarker/hm_head.vtf": encode_vtf_dxt5(head_frames),
             "materials/aaa_hitmarker/hm_head.vmt": build_patch_vmt(
                 "aaa_hitmarker/hm_head", 2, len(head_frames), ANIM_FPS
             ),
-            "materials/aaa_hitmarker/hm_sikill.vtf": encode_multiframe_vtf_bgra8888(sikill_frames),
+            "materials/aaa_hitmarker/hm_sikill.vtf": encode_vtf_dxt5(sikill_frames),
             "materials/aaa_hitmarker/hm_sikill.vmt": build_patch_vmt(
                 "aaa_hitmarker/hm_sikill", 3, len(sikill_frames), ANIM_FPS
             ),
@@ -1590,11 +1688,9 @@ def main() -> None:
         shutil.copy2(MOD_VPK, BACKUP_VPK)
 
     entries: dict[str, bytes] = {}
-    src_vpk = BACKUP_VPK if BACKUP_VPK.is_file() else MOD_VPK
-    if src_vpk.is_file():
-        raw = read_vpk_member(src_vpk, "addonimage.jpg")
-        if raw is not None:
-            entries["addonimage.jpg"] = raw
+    preview_jpg = REPO_ROOT / "assets_preview" / "main_pack_preview.jpg"
+    if preview_jpg.is_file():
+        entries["addonimage.jpg"] = preview_jpg.read_bytes()
 
     entries["addoninfo.txt"] = (
         '"AddonInfo"\n'
@@ -1647,7 +1743,7 @@ def main() -> None:
     idx = parse_vpk_index(MOD_VPK)
     print(f"Packed {MOD_VPK} ({MOD_VPK.stat().st_size:,} bytes, {len(idx['entries'])} entries)")
 
-    if GAME_ADDONS_VPK.parent.is_dir():
+    if GAME_ADDONS_VPK is not None and GAME_ADDONS_VPK.parent.is_dir():
         if GAME_ADDONS_VPK.exists():
             GAME_ADDONS_VPK.unlink()
         try:

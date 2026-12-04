@@ -24,18 +24,19 @@
 
 - **打中就跳 3D 伤害，暴击击杀一眼分辨**
   - 普攻白字、爆头红字，120Hz 丝滑飘字不卡顿；击杀弹出连跳骷髅（绿＝普感、黄＝特感、粉＝Tank / Witch）。
+  - 支持 **3D 显示内容切换**（`伤害+骷髅` / `仅击杀+1` / `纯骷髅`）与 **普感 / 特感·Boss 飘字独立筛选**；关闭 3D 飘字时底部计数栏与 `!kills` 依然实时计数。
   - 特感、Tank、Witch 自带 360° 圆形血环，残血一目了然；支持轻描边 / 粗描边 / 无描边以及小、中、大三档字号。
 - **底部常驻三色骷髅计数栏，怎么摆你说了算**
-  - 实时统计整场战役的普感、特感、高危 Boss 击杀数，带 120Hz 弹跳动效，过关自动累计。
+  - 实时统计整场战役的普感、特感、高危 Boss 击杀数，带 120Hz 弹跳动效，过关自动累计；**多人本地联机全队同步**。
+  - 覆盖燃烧瓶、土制炸弹、榴弹、煤气罐、氧气瓶、红色油桶、烟花箱、场景大油桶及多级连锁引爆的**间接击杀与伤害归属**（不抢 Bot 人头、零重复计数）。
   - 进图看开场过场动画时会自动隐藏，不挡画面；终章上救援载具撤离时计数照常保留、不归零。
   - 内置 5 种预设位置、4 档屏幕缩放（720p / 1080p / 2K / 4K），还支持 **`↑↓←→` 像素级微调**（`2/4/6/8/10/20px` 步进），随便避开任何第三方 HUD。
 - **准星三阶打击反馈 + 定制打击音效**
-  - 普攻白 X（支持燃烧瓶持续跳字）、爆头红 X、特感/Boss 击杀金双 X，120Hz 贴合准星不遮挡视野。
+  - 普攻白 X（支持燃烧瓶持续跳字）、爆头红 X、特感/Boss 击杀金双 X，120Hz 贴合准星不遮挡视野；多人本地联机按玩家完全隔离无串扰。
   - 自带 10 条无损定制打击音效，100% 保持原音色且**不压低原版枪声**；支持打击音效与菜单按键音 `0%(关) / 25% / 50%(默认) / 75% / 100%` 五档独立调节与实时试听。
 - **进游戏直接调，改完永久记住**
-  - 聊天框输入 `!dmghud` 或 `!dh` 即可打开设置菜单，首页直接中/英互切，每一步操作都有清脆的按键触感音效，所有分组都带一键恢复默认。
-  - 所有设置改完自动保存，退出重开游戏或另开新局都不会重置。
-  - 搭配**可选弹窗扩展包**后，全程只用键盘 **`1–5` 键**就能点选（选项和返回之间带横线分隔，所有子页固定按 `5` 返回、首页按 `5` 关闭），不用去控制台改键位。
+  - 聊天框输入 `!dh`（或 `!dmghud`）即可打开 **6 行左分栏彩色速查菜单**，直接输 `!dh 编号` 或短词（如 `!dh skull` / `!dh reset`）随时切换，所有设置改完自动保存，退出重开游戏或另开新局都不会重置。
+  - 搭配 **Custom Settings Menu 可选弹窗扩展包** 后，按 **4 大功能模块**（3D 伤害飘字 / 底部击杀计数栏 / 准星打击与音效 / 通用设置）分区直达，全程只用键盘 **`1–5` 键**，统一纯白 `[● 开]` 与灰色 `[○ 关]` 状态一目了然，不用去控制台改键位。
 
 ---
 
@@ -43,10 +44,10 @@
 
 | 维度 | 说明与涉及文件 |
 | :--- | :--- |
-| **HUD 兼容性（零冲突）** | 主包**不覆写** `scripts/hudlayout.res`；三阶准星 Hitmarker 合并为 91 帧贴图挂载于原生 `resource/ui/hud/hudscriptedmode.res` 的 `Elem00Im`（`HUD_LEFT_TOP`）槽位，与 **B4BHUD 2.0**、**CSGO HUD** 及绝大多数第三方 HUD / `itempickup.res` 自定义准星 **0 冲突**。 |
-| **音效兼容性（零冲突）** | 主包**不覆写** `scripts/soundmixers.txt`；打击音效走原版内置 `LOUD` 混音通道（`sound/loud/aaa_hitmarker/*.mp3`），菜单按键音效走原版 `ui/` 纯干声通道（`sound/ui/aaa_dmg_hud/*.mp3`，`dsp=0`），与特感脚步增强、枪声平衡、自定义混音包 **0 冲突**。 |
+| **HUD 兼容性（零冲突 + 智能避让）** | 主包**不覆写** `scripts/hudlayout.res`；准星三阶 Hitmarker 挂载于原生 `resource/ui/hud/hudscriptedmode.res` 的 **`Elem11Im`（`HUD_SCORE_1`）** 槽位，**`Slot 0`（`Elem00`）100% 保持原版不动**（兼容单槽速度表/计时器），与 **B4BHUD 2.0**、**CSGO HUD** 及绝大多数第三方 HUD / `itempickup.res` 自定义准星 **0 冲突**；内置通用 `HUDPlace` 坐标记忆代理与多槽外部脚本 HUD **自动礼让 + `hud_force` 持久化覆盖**，同时保留 3D 飘字、血环与准星打击反馈。 |
+| **VScript 脚本框架兼容** | 主包仅保留标准 `director_base_addon.nut`（无 `scriptedmode_addon.nut`），内置 `HooksHub` (Left 4 Lib) → `L4D2Lxc_HOOKS` (ADS 机瞄) → `VSLib` (LinGe / Admin System) 原生指令链注册与抗覆写兜底，与 **ADS 机瞄 (`3576501343`)**、**LinGe 基础库/整合版**、**Admin System (`214630948`)** 稳定共存。 |
+| **音效与贴图体积** | 主包**不覆写** `scripts/soundmixers.txt`（打击音效走原版 `LOUD`，菜单音走 `ui/`，0 音效冲突）；全包 107 张贴图采用定制 Alpha² 加权双模式 **BC3/DXT5** 压缩，主包仅 **`~10.44 MB`**（较 v0.0.3 缩小 **73.5%**，显存降至 1/4，120Hz 全帧无损保留）。 |
 | **弹窗菜单兼容性** | 主包**不含** `scripts/clientmenu.txt`，与 **Admin Menu** **0 冲突**。原生弹窗已拆为独立可选包（`Custom_Settings_Menu`，创意工坊 ID `3849992101`），仅修改 `scripts/clientmenu.txt`（完整保留原版投票菜单），仅与同类 `clientmenu.txt` Mod 冲突。 |
-| **已知潜在冲突** | 仅与极少数同样修改 `resource/ui/hud/hudscriptedmode.res` 的脚本 HUD Mod 冲突。脚本入口方面，`aaa_dmg_hud.nut` 内置对 `aaa_hitmarker.nut` 的自动补载，可兼容部分覆写 `director_base_addon.nut` 的脚本 Mod。 |
 | **单人 / 本地服 / 第三方服务器** | 本项目为纯 Steam 创意工坊 **VScript（Squirrel 2.2）** 方案，仅在**单人模式**与**本地主机（Local Host）**生效；本地联机时**所有队友必须同步订阅**。受引擎机制所限，**不支持官方服务器及未安装对应插件的第三方服务器**（如需服务器或客户端框架版，欢迎参考下方开源移植指南）。 |
 | **零音频副作用小数同步与防漂移** | 特感/Boss 计数以纯小数（`0.XXXYYY`）写入 `dsp_player`，引擎音频层只读 `GetInt() == 0` 杜绝任何回声/发虚，同时避让原版水下/爆炸临时 DSP；开场过场自动隐藏 HUD，终章撤离 `finale_vehicle_leaving` 自动保数。 |
 | **配置持久化路径** | 全部设置写入 L4D2 原生沙盒文件 `left4dead2/ems/aaa_dmg_hud_prefs.cfg`（仅修改设置时写入一次，平时战斗过程零磁盘 I/O）。 |
@@ -63,8 +64,8 @@ python build_all.py
 ```
 
 构建完成后，产物会输出至 `dist/`（同时在 `staging/` 生成未打包镜像）：
-- `dist/Damage_Kill_HUD_Hitmarker_Workshop_v0.0.3.vpk` — 二合一主包
-- `dist/Custom_Settings_Menu_v0.0.3.vpk` — 可选 `1–5` 键原生弹窗菜单扩展包（Custom Settings Menu）
+- `dist/Damage_Kill_HUD_Hitmarker_Workshop_v0.0.4.vpk` — 二合一主包（`~10.44 MB`）
+- `dist/Custom_Settings_Menu_v0.0.4.vpk` — 可选 `1–5` 键原生弹窗菜单扩展包（Custom Settings Menu）
 
 ---
 
@@ -75,13 +76,13 @@ python build_all.py
 ├── requirements.txt                            # Python 依赖列表
 ├── CHANGELOG.md                                # 更新日志
 ├── vscripts_readable/                          # 可直接在线阅读的 Squirrel 2.2 VScript 源码
-│   ├── aaa_dmg_hud.nut                         # 3D 飘字、血环、三色骷髅 HUD、菜单与持久化存盘
-│   ├── aaa_hitmarker.nut                       # 三阶准星打击反馈 X 与 8 路鼓点音效控制
-│   ├── director_base_addon.nut                 # 创意工坊独立入口加载器
-│   └── scriptedmode_addon.nut                  # scriptedmode 独立入口加载器
+│   ├── aaa_dmg_hud.nut                         # 3D 飘字、血环、三色骷髅 HUD、间接归因、菜单与存盘
+│   ├── aaa_hitmarker.nut                       # 多人隔离三阶准星打击反馈 X 与 8 路鼓点音效控制
+│   └── director_base_addon.nut                 # 创意工坊独立入口加载器
 ├── src/
 │   ├── shared/
 │   │   ├── vpk_writer.py                       # 纯 Python VPK v1 打包与 CRC32 校验器
+│   │   ├── vtf_dxt5.py                         # Alpha² 加权双模式 BC3/DXT5 VTF v7.2 编码器
 │   │   └── workshop_pack.py                    # Squirrel 2.2 语法校验与构建封装
 │   ├── dmg_hud/
 │   │   ├── build_dmg_hud_vpk.py                # 字体/骷髅/血环 VTF 渲染、UI DSP 音效合成与脚本生成

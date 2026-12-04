@@ -13,6 +13,7 @@ Produces:
 from __future__ import annotations
 
 import io
+import struct
 import sys
 from pathlib import Path
 
@@ -35,7 +36,7 @@ from workshop_pack import (  # noqa: E402
 )
 
 OUT_VPK_NAME_PREFIX = "Damage_Kill_HUD_Hitmarker_Workshop"
-RELEASE_VERSION_NUM = "0.0.3"
+RELEASE_VERSION_NUM = "0.0.4"
 RELEASE_VERSION_TAG = f"v{RELEASE_VERSION_NUM}"
 OUT_VPK_NAME = f"{OUT_VPK_NAME_PREFIX}_{RELEASE_VERSION_TAG}.vpk"
 YOUTUBE_URL = "https://youtu.be/IZUYw4plrf8"
@@ -229,9 +230,15 @@ def build_workshop_addoninfo_txt() -> bytes:
 
 def export_readable_vscripts(entries: dict[str, bytes]) -> None:
     VSCRIPTS_READABLE_DIR.mkdir(parents=True, exist_ok=True)
+    written: set[str] = set()
     for rel, data in entries.items():
         if rel.startswith("scripts/vscripts/") and rel.endswith(".nut"):
-            (VSCRIPTS_READABLE_DIR / Path(rel).name).write_bytes(data)
+            fname = Path(rel).name
+            (VSCRIPTS_READABLE_DIR / fname).write_bytes(data)
+            written.add(fname)
+    for stale in VSCRIPTS_READABLE_DIR.glob("*.nut"):
+        if stale.name not in written:
+            stale.unlink()
 
 
 def main() -> int:
@@ -249,14 +256,14 @@ def main() -> int:
     )
     check_squirrel_syntax_basic(hm_entries["scripts/vscripts/aaa_hitmarker.nut"].decode("utf-8"), allow_backslash=False)
 
-    # Host the combined 91-frame 3-tier Hitmarker directly on native `Elem00Im` (`HUD_LEFT_TOP`)
-    # inside `resource/ui/hud/hudscriptedmode.res` via `HUDSetLayout` + `HUDPlace` (identical
-    # 100%-proven pipeline as `Elem02Im..Elem14Im`: plain UnlitGeneric, float proxy vars, Frame 0
-    # transparent blank, zero `scripts/hudlayout.res` override -> compatible with B4BHUD 2.0 & CSGO HUD).
+    # Host the combined 91-frame 3-tier Hitmarker on `Elem11Im` (`HUD_SCORE_1`, slot 11 — unused by
+    # single-box HUDs on slot 0 AND unused across all 3 layout modes of LinGe HUD on slots 0..4/12..14).
+    # Load strictly via `director_base_addon.nut` (no `scriptedmode_addon.nut`) so we never run
+    # prematurely before ScriptMode_Init / L4D2Lxc_HOOKS (ADS) / VSLib (LinGe / Admin System).
     loader_entries = make_standalone_loader_entries(
         ["aaa_hitmarker", "aaa_dmg_hud"],
         "DamageHitmarkerHUD",
-        mode_modules=["aaa_hitmarker", "aaa_dmg_hud"],
+        include_scriptedmode=False,
     )
     for code_bytes in loader_entries.values():
         check_squirrel_syntax_basic(code_bytes.decode("utf-8"), allow_backslash=False)
@@ -284,10 +291,31 @@ def main() -> int:
     assert not any(k.lower() == "scripts/soundmixers.txt" for k in entries), (
         "Workshop release must not override scripts/soundmixers.txt"
     )
-    hsm_bytes = entries["resource/ui/hud/hudscriptedmode.res"]
-    assert b'"aaa_dmg_hud/hitmarker_anim"' in hsm_bytes, "Missing Elem00Im hitmarker_anim in hudscriptedmode.res"
+    assert "scripts/vscripts/scriptedmode_addon.nut" not in entries, (
+        "Workshop release must not include scriptedmode_addon.nut (prevents pre-ScriptMode_Init hook clashes)"
+    )
+    hsm_text = entries["resource/ui/hud/hudscriptedmode.res"].decode("utf-8")
+    assert '"aaa_dmg_hud/hitmarker_anim"' in hsm_text, "Missing hitmarker_anim in hudscriptedmode.res"
+    assert '"fgcolor_override"\t"0 0 0 0"' not in hsm_text, (
+        "ElemXXData must keep readable vanilla text color so external HUDs (e.g. LinGe HUD) remain visible"
+    )
+    # Verify Slot 0 (Elem00) stays untouched vanilla and Slot 11 (Elem11Im) hosts Hitmarker X
+    idx_e00 = hsm_text.index('"Elem00Im"')
+    idx_e01 = hsm_text.index('"Elem01Data"', idx_e00)
+    idx_e11 = hsm_text.index('"Elem11Im"')
+    assert "ScalablePanel_bgBlack50_outlineGrey" in hsm_text[idx_e00:idx_e01], "Elem00 must stay vanilla free!"
+    assert "aaa_dmg_hud/hitmarker_anim" in hsm_text[idx_e11 : idx_e11 + 400], "Elem11Im must host hitmarker_anim!"
     assert "materials/vgui/aaa_dmg_hud/hitmarker_anim.vtf" in entries
     assert "materials/vgui/aaa_dmg_hud/hitmarker_anim.vmt" in entries
+    # Verify every packaged VTF is a valid v7.2 DXT5 (BC3) texture with exact byte length
+    for path_key, blob in entries.items():
+        if path_key.lower().endswith(".vtf"):
+            assert len(blob) >= 80 and blob[:4] == b"VTF\x00", f"Invalid VTF header: {path_key}"
+            v1, v2, hsz, vw, vh, vflags, vframes, _ = struct.unpack_from("<IIIHHIHH", blob, 4)
+            vfmt = struct.unpack_from("<I", blob, 52)[0]
+            expected_len = 80 + vframes * (vw // 4) * (vh // 4) * 16
+            assert (v1, v2, hsz, vfmt) == (7, 2, 80, 15), f"Unexpected VTF meta for {path_key}: {(v1, v2, hsz, vfmt)}"
+            assert len(blob) == expected_len, f"VTF length mismatch for {path_key}: {len(blob)} != {expected_len}"
 
     build_workshop_vpk(OUT_VPK_NAME, DIST_DIR, STAGING_DIR, entries)
     export_readable_vscripts(entries)
