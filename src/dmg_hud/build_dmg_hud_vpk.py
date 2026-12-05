@@ -5,8 +5,9 @@ using 3D world-space multi-color `env_sprite` floating numbers ("飘字") plus a
 120Hz GPU-driven 13-slot triple-skull persistent counter HUD (`Elem02..Elem14`).
 
 Architecture notes:
-  1. 3D floating popups use per-glyph / per-ring Sprite VMTs switched via `ent.SetModel()`
-     with client-side `CInterpolatedVar` (`m_flSimulationTime`) for full display FPS.
+  1. 3D floating popups use per-glyph / per-ring Sprite VMTs switched via `ent.SetModel()`,
+     using `SetOrigin()` only on Tick 0 for clean `EF_NOINTERP` snap and `SetLocalOrigin()` on Tick 1+
+     so client-side `CInterpolatedVar` Hermite interpolation runs at full display FPS on 30–100 Tick.
   2. Persistent bottom triple-skull counter (`[绿💀 CI]  [黄💀 SI]  [粉💀 BOSS]`)
      renders all 3 skulls (Green Common, Yellow SI, Pink Tank/Witch) and individual digits
      (`ciKills` 0..9999, `siKills` 0..999, `hiKills` 0..999) as proportional 1:1
@@ -101,6 +102,20 @@ GLYPH_CHARS: list[tuple[str, str]] = [
     ("+", "p"),
     ("k", "k"),
 ]
+MINI_GLYPH_CHARS: list[tuple[str, str]] = [
+    ("0", "0"),
+    ("1", "1"),
+    ("2", "2"),
+    ("3", "3"),
+    ("4", "4"),
+    ("5", "5"),
+    ("6", "6"),
+    ("7", "7"),
+    ("8", "8"),
+    ("9", "9"),
+    ("-", "m"),
+]
+MINI_GLYPH_SCALE = 0.68
 OUTLINE_STYLES: dict[str, dict[str, float | int | str]] = {
     "light": {"prefix": "gl", "stroke": 9, "stroke_alpha": 225, "shadow_dy": 6, "shadow_alpha": 130, "overlap": 2.0},
     "bold": {"prefix": "gb", "stroke": 20, "stroke_alpha": 250, "shadow_dy": 9, "shadow_alpha": 185, "overlap": 4.5},
@@ -272,6 +287,7 @@ def render_all_style_frames() -> tuple[dict[str, dict[str, Image.Image]], dict[s
     cw, ch = SPRITE_W * ss, SPRITE_H * ss
     font_file = FONT_PATH if FONT_PATH.exists() else FALLBACK_FONT_PATH
     font = ImageFont.truetype(str(font_file), 178)
+    mini_font = ImageFont.truetype(str(font_file), round(178 * MINI_GLYPH_SCALE))
 
     all_frames: dict[str, dict[str, Image.Image]] = {}
     all_advances: dict[str, dict[str, float]] = {}
@@ -335,6 +351,50 @@ def render_all_style_frames() -> tuple[dict[str, dict[str, Image.Image]], dict[s
             bbox = resized.getbbox()
             ink_w = (bbox[2] - bbox[0]) if bbox else 32
             advances[glyph] = round(max(18.0, ink_w - overlap) / float(SPRITE_W), 4)
+
+        # Compact 0.72x mini-glyph set for Style B Hybrid sparks (genuine visual hierarchy even at 1x scale)
+        m_stroke = max(1, round(stroke * 0.74)) if stroke > 0 else 0
+        m_shadow_dy = max(1, round(shadow_dy * 0.75)) if shadow_dy > 0 else 0
+        m_overlap = overlap * MINI_GLYPH_SCALE
+        for glyph, _suffix in MINI_GLYPH_CHARS:
+            m_canvas = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+            m_draw = ImageDraw.Draw(m_canvas)
+            cx, cy = cw // 2, ch // 2
+            if shadow_alpha > 0:
+                m_sh_stroke = max(2, m_stroke // 2) if m_stroke > 0 else 3
+                m_draw.text(
+                    (cx, cy + m_shadow_dy),
+                    glyph,
+                    font=mini_font,
+                    fill=(0, 0, 0, shadow_alpha),
+                    anchor="mm",
+                    stroke_width=m_sh_stroke,
+                    stroke_fill=(0, 0, 0, shadow_alpha),
+                )
+            if m_stroke > 0:
+                m_draw.text(
+                    (cx, cy),
+                    glyph,
+                    font=mini_font,
+                    fill=(255, 255, 255, 255),
+                    anchor="mm",
+                    stroke_width=m_stroke,
+                    stroke_fill=(12, 15, 20, stroke_alpha),
+                )
+            else:
+                m_draw.text(
+                    (cx, cy),
+                    glyph,
+                    font=mini_font,
+                    fill=(255, 255, 255, 255),
+                    anchor="mm",
+                )
+            m_resized = m_canvas.resize((SPRITE_W, SPRITE_H), Image.Resampling.LANCZOS)
+            m_key = f"m{glyph}"
+            frames[m_key] = m_resized
+            m_bbox = m_resized.getbbox()
+            m_ink_w = (m_bbox[2] - m_bbox[0]) if m_bbox else 22
+            advances[m_key] = round(max(13.0, m_ink_w - m_overlap) / float(SPRITE_W), 4)
 
         all_frames[style_name] = frames
         all_advances[style_name] = advances
@@ -1197,6 +1257,10 @@ def build_shared_asset_entries(
             stem = f"{prefix}{sfx}"
             entries[f"materials/sprites/aaa_dmg_hud/{stem}.vmt"] = build_glyph_vmt(stem)
             entries[f"materials/sprites/aaa_dmg_hud/{stem}.vtf"] = encode_vtf_dxt5([frames[glyph]])
+        for glyph, sfx in MINI_GLYPH_CHARS:
+            mstem = f"m{prefix}{sfx}"
+            entries[f"materials/sprites/aaa_dmg_hud/{mstem}.vmt"] = build_glyph_vmt(mstem)
+            entries[f"materials/sprites/aaa_dmg_hud/{mstem}.vtf"] = encode_vtf_dxt5([frames[f"m{glyph}"]])
         for step in range(RING_STEPS + 1):
             rstem = f"{r_prefix}{step:02d}"
             entries[f"materials/sprites/aaa_dmg_hud/{rstem}.vmt"] = build_glyph_vmt(rstem)
@@ -1253,6 +1317,8 @@ def build_addoninfo_txt() -> bytes:
 def build_vscript_nut(all_advances: dict[str, dict[str, float]]) -> bytes:
     style_model_blocks = []
     style_adv_blocks = []
+    style_mini_model_blocks = []
+    style_mini_adv_blocks = []
     style_ring_blocks = []
     for style_name, scfg in OUTLINE_STYLES.items():
         prefix = str(scfg["prefix"])
@@ -1262,15 +1328,26 @@ def build_vscript_nut(all_advances: dict[str, dict[str, float]]) -> bytes:
             f'["{ch}"] = "sprites/aaa_dmg_hud/{prefix}{sfx}.vmt"' for ch, sfx in GLYPH_CHARS
         )
         a_items = ", ".join(f'["{ch}"] = {advs[ch]:.4f}' for ch, _sfx in GLYPH_CHARS)
+        mm_items = ", ".join(
+            f'["{ch}"] = "sprites/aaa_dmg_hud/m{prefix}{sfx}.vmt"' for ch, sfx in MINI_GLYPH_CHARS
+        )
+        ma_items = ", ".join(
+            f'["{ch}"] = {advs.get(f"m{ch}", advs[ch] * MINI_GLYPH_SCALE):.4f}'
+            for ch, _sfx in MINI_GLYPH_CHARS
+        )
         r_items = ", ".join(
             f'"sprites/aaa_dmg_hud/{r_prefix}{step:02d}.vmt"'
             for step in range(RING_STEPS + 1)
         )
         style_model_blocks.append(f'\t\t\t["{style_name}"] = {{ {m_items} }}')
         style_adv_blocks.append(f'\t\t\t["{style_name}"] = {{ {a_items} }}')
+        style_mini_model_blocks.append(f'\t\t\t["{style_name}"] = {{ {mm_items} }}')
+        style_mini_adv_blocks.append(f'\t\t\t["{style_name}"] = {{ {ma_items} }}')
         style_ring_blocks.append(f'\t\t\t["{style_name}"] = [ {r_items} ]')
     model_entries = ",\n".join(style_model_blocks)
     adv_entries = ",\n".join(style_adv_blocks)
+    mini_model_entries = ",\n".join(style_mini_model_blocks)
+    mini_adv_entries = ",\n".join(style_mini_adv_blocks)
     ring_entries = ",\n".join(style_ring_blocks)
     script = '''// Pure VPK + VScript 3D Floating Sprite Damage + Green Kill Combo + Circular HP Ring
 // Uses single-frame per-glyph and per-step ring Sprite VMTs switched via entity.SetModel().
@@ -1281,10 +1358,10 @@ if (!("AAA_DmgHud" in getroottable()))
 \t::AAA_DmgHud <- {
 \t\tVERSION = "__VERSION_TAG__",
 \t\tPREFS_FILE = "aaa_dmg_hud_prefs.cfg",
-\t\tMAX_POOL = 48,
-\t\tMAX_ACTIVE_POPUPS = 12,
-\t\tMAX_DMG_POPUPS = 8,
-\t\tMAX_PER_TARGET_DMG = 4,
+\t\tMAX_POOL = 96,
+\t\tMAX_ACTIVE_POPUPS = 26,
+\t\tMAX_DMG_POPUPS = 20,
+\t\tMAX_PER_TARGET_DMG = 16,
 \t\tFIRE_DOT_WINDOW = 0.35,
 \t\tFIRE_DOT_BATCH = 0.09,
 \t\tDEG2RAD = 0.0174532925,
@@ -1293,6 +1370,12 @@ __MODEL_ENTRIES__
 \t\t},
 \t\tADV = {
 __ADV_ENTRIES__
+\t\t},
+\t\tMINI_MODELS = {
+__MINI_MODEL_ENTRIES__
+\t\t},
+\t\tMINI_ADV = {
+__MINI_ADV_ENTRIES__
 \t\t},
 \t\tRINGS = {
 __RING_ENTRIES__
@@ -1303,6 +1386,7 @@ __RING_ENTRIES__
 \t\t\tshow_common_dmg = true,
 \t\t\tshow_si_dmg = true,
 \t\t\tshow_target_hp = true,
+\t\t\thp_ring_mode = "fade",  // "fade" (default: graceful fade-out) | "instant" (clear immediately on kill) | "off"
 \t\t\thud_enabled = true,
 \t\t\thud_force = false,      // true when user explicitly toggled Kill HUD ON over a conflicting external HUD
 \t\t\thud_mode = "kills",     // "kills" = green💀 common + yellow💀 SI + pink💀 Tank/Witch
@@ -1317,17 +1401,20 @@ __RING_ENTRIES__
 \t\t\tcombo_window = 2.0,
 \t\t\tsize_bias = 0,          // -1 = small, 0 = medium, +1 = large
 \t\t\toutline = "light",      // "light" (default) | "bold" | "none"
-\t\t\tmenu_lang = "cn",       // "cn" | "en" (toggled in menu or via !dmghud cn|en)
+\t\t\tdmg_anim = "apex",      // "apex" (Hybrid: SI/Boss warm-gold total + 0.72x sparks, default) | "arc" (1:1 compact parabolic fountain)
+\t\t\tmenu_lang = "cn",       // "cn" | "en" (auto-detected on first launch; toggled in menu or via !dmghud cn|en)
+\t\t\tlang_manual = false,    // true once player explicitly sets/upgrades menu_lang
 \t\t\thm_enabled = true,      // synced with AAA_Hitmarker.CFG.enabled & persisted to disk
 \t\t\thm_sound = true,        // derived from hm_vol > 0 (kept synced for backward compatibility)
 \t\t\thm_vol = 50,            // hitmarker SFX volume tier: 0 (OFF) | 25 | 50 (default) | 75 | 100
 \t\t\tui_sfx = true,          // derived from ui_vol > 0 (kept synced for backward compatibility)
 \t\t\tui_vol = 50,            // menu tactile UI button SFX volume tier: 0 (OFF) | 25 | 50 (default) | 75 | 100
-\t\t\tdur_dmg = 0.78,
+\t\t\tdur_dmg = 0.80,
 \t\t\tdur_kill = 1.15,
 \t\t\tdur_hp = 1.25,
 \t\t\t// Color roles: white damage, red headshot, green kills, yellow SI, pink Tank/Witch, amber/orange HP ring
 \t\t\tcol_white = [252, 253, 255],
+\t\t\tcol_gold = [255, 226, 102],
 \t\t\tcol_red = [255, 112, 120],
 \t\t\tcol_green = [104, 255, 156],
 \t\t\tcol_yellow = [255, 224, 92],
@@ -1340,6 +1427,11 @@ __RING_ENTRIES__
 \t\t_activePopups = [],
 \t\t_thinkEnt = null,
 \t\t_lastThinkTime = 0.0,
+\t\t_srvTickDt = 0.033333,
+\t\t_tickProbed = false,
+\t\t_wasProbeTick = false,
+\t\t_wasActiveTick = false,
+\t\t_interpCache = {},
 \t\t_pStats = {},
 \t\t_maxHpCache = {},
 \t\t_killedBosses = {},
@@ -1373,6 +1465,7 @@ __RING_ENTRIES__
 \t\t_witchScanTime = -99.0,
 \t\t_menuUntil = {},
 \t\t_menuLang = {},
+\t\t_langDetected = false,
 \t\t_guardScheduled = false,
 \t\t_inFinaleEscape = false,
 \t\t_hudSuppressed = false,
@@ -1404,6 +1497,11 @@ __RING_ENTRIES__
 \t\t_inUccFallback = false,
 \t\t_lastUccTime = -99.0,
 \t\t_lastUccArg = "",
+\t\t_menuPollUntil = {},
+\t\t_lastMenuPoll = -99.0,
+\t\t_lastUccByPlayer = {},
+\t\t_convarAckWait = {},
+\t\t_convarSeenInit = {},
 \t\t_lastUiSfx = "nav",
 \t\tUI_SFX_FILES = {
 \t\t\tnav = "ui_nav.mp3",
@@ -1424,19 +1522,30 @@ __RING_ENTRIES__
 else
 {
 \t::AAA_DmgHud.VERSION = "__VERSION_TAG__";
-\t::AAA_DmgHud.MAX_POOL = 48;
-\t::AAA_DmgHud.MAX_ACTIVE_POPUPS <- 12;
-\t::AAA_DmgHud.MAX_DMG_POPUPS <- 8;
-\t::AAA_DmgHud.MAX_PER_TARGET_DMG <- 4;
+\t::AAA_DmgHud.MAX_POOL = 96;
+\t::AAA_DmgHud.MAX_ACTIVE_POPUPS <- 26;
+\t::AAA_DmgHud.MAX_DMG_POPUPS <- 20;
+\t::AAA_DmgHud.MAX_PER_TARGET_DMG <- 16;
 \t::AAA_DmgHud.FIRE_DOT_WINDOW <- 0.35;
 \t::AAA_DmgHud.FIRE_DOT_BATCH <- 0.09;
 \t::AAA_DmgHud._thinkEnt = null;
 \t::AAA_DmgHud._lastThinkTime = 0.0;
+\tif (!("_srvTickDt" in ::AAA_DmgHud)) ::AAA_DmgHud._srvTickDt <- 0.033333;
+\t::AAA_DmgHud._tickProbed <- false;
+\t::AAA_DmgHud._wasProbeTick <- false;
+\tif (!("_wasActiveTick" in ::AAA_DmgHud)) ::AAA_DmgHud._wasActiveTick <- false;
+\tif (!("_interpCache" in ::AAA_DmgHud)) ::AAA_DmgHud._interpCache <- {};
 \t::AAA_DmgHud.MODELS = {
 __MODEL_ENTRIES__
 \t};
 \t::AAA_DmgHud.ADV = {
 __ADV_ENTRIES__
+\t};
+\t::AAA_DmgHud.MINI_MODELS <- {
+__MINI_MODEL_ENTRIES__
+\t};
+\t::AAA_DmgHud.MINI_ADV <- {
+__MINI_ADV_ENTRIES__
 \t};
 \t::AAA_DmgHud.RINGS = {
 __RING_ENTRIES__
@@ -1473,6 +1582,7 @@ __RING_ENTRIES__
 \tif (!("_witchScanTime" in ::AAA_DmgHud)) ::AAA_DmgHud._witchScanTime <- -99.0;
 \tif (!("_menuUntil" in ::AAA_DmgHud)) ::AAA_DmgHud._menuUntil <- {};
 \tif (!("_menuLang" in ::AAA_DmgHud)) ::AAA_DmgHud._menuLang <- {};
+\tif (!("_langDetected" in ::AAA_DmgHud)) ::AAA_DmgHud._langDetected <- false;
 \tif (!("_guardScheduled" in ::AAA_DmgHud)) ::AAA_DmgHud._guardScheduled <- false;
 \tif (!("_inFinaleEscape" in ::AAA_DmgHud)) ::AAA_DmgHud._inFinaleEscape <- false;
 \tif (!("_hudSuppressed" in ::AAA_DmgHud)) ::AAA_DmgHud._hudSuppressed <- false;
@@ -1504,6 +1614,11 @@ __RING_ENTRIES__
 \tif (!("_inUccFallback" in ::AAA_DmgHud)) ::AAA_DmgHud._inUccFallback <- false;
 \tif (!("_lastUccTime" in ::AAA_DmgHud)) ::AAA_DmgHud._lastUccTime <- -99.0;
 \tif (!("_lastUccArg" in ::AAA_DmgHud)) ::AAA_DmgHud._lastUccArg <- "";
+\tif (!("_menuPollUntil" in ::AAA_DmgHud)) ::AAA_DmgHud._menuPollUntil <- {};
+\tif (!("_lastMenuPoll" in ::AAA_DmgHud)) ::AAA_DmgHud._lastMenuPoll <- -99.0;
+\tif (!("_lastUccByPlayer" in ::AAA_DmgHud)) ::AAA_DmgHud._lastUccByPlayer <- {};
+\tif (!("_convarAckWait" in ::AAA_DmgHud)) ::AAA_DmgHud._convarAckWait <- {};
+\tif (!("_convarSeenInit" in ::AAA_DmgHud)) ::AAA_DmgHud._convarSeenInit <- {};
 \tif (!("_lastUiSfx" in ::AAA_DmgHud)) ::AAA_DmgHud._lastUiSfx <- "nav";
 \t::AAA_DmgHud.UI_SFX_FILES <- {
 \t\tnav = "ui_nav.mp3",
@@ -1520,6 +1635,9 @@ __RING_ENTRIES__
 \t\treset = "ui/aaa_dmg_hud/ui_reset.mp3",
 \t};
 \tif (!("col_pink" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.col_pink <- [233, 155, 155];
+\tif (!("col_gold" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.col_gold <- [255, 226, 102];
+\tif (!("dmg_anim" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.dmg_anim <- "apex";
+\tif (!("hp_ring_mode" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hp_ring_mode <- ::AAA_DmgHud.CFG.show_target_hp ? "fade" : "off";
 \tif (!("hud_enabled" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hud_enabled <- true;
 \tif (!("hud_force" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hud_force <- false;
 \tif (!("hud_mode" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hud_mode <- "kills";
@@ -1530,6 +1648,7 @@ __RING_ENTRIES__
 \tif (!("hud_step" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hud_step <- 6;
 \tif (!("popup_mode" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.popup_mode <- "all";
 \tif (!("menu_lang" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.menu_lang <- "cn";
+\tif (!("lang_manual" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.lang_manual <- false;
 \tif (!("hm_enabled" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_enabled <- true;
 \tif (!("hm_sound" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_sound <- true;
 \tif (!("hm_vol" in ::AAA_DmgHud.CFG)) ::AAA_DmgHud.CFG.hm_vol <- 50;
@@ -1564,7 +1683,7 @@ __RING_ENTRIES__
 \tlocal self = ::AAA_DmgHud;
 \tif (!(styleName in self.MODELS) || (styleName in self._precachedStyles)) return;
 \tlocal didEnt = self._spriteClassPrecached;
-\tforeach (tbl in [self.MODELS[styleName], self.RINGS[styleName]])
+\tforeach (tbl in [self.MODELS[styleName], self.MINI_MODELS[styleName], self.RINGS[styleName]])
 \t{
 \t\tforeach (_, mPath in tbl)
 \t\t{
@@ -1594,11 +1713,17 @@ __RING_ENTRIES__
 
 ::AAA_DmgHud.IsHumanSurvivor <- function(ent)
 {
-\tif (ent == null || !ent.IsValid()) return false;
-\tif (!ent.IsPlayer()) return false;
-\tif (!ent.IsSurvivor()) return false;
-\tif (IsPlayerABot(ent)) return false;
-\treturn true;
+\tif (ent == null) return false;
+\ttry
+\t{
+\t\tif (!ent.IsValid()) return false;
+\t\tif (!ent.IsPlayer()) return false;
+\t\tif (!ent.IsSurvivor()) return false;
+\t\tif (IsPlayerABot(ent)) return false;
+\t\treturn true;
+\t}
+\tcatch (e) {}
+\treturn false;
 };
 
 ::AAA_DmgHud.IsShoveDamage <- function(attacker, dmgType)
@@ -1765,6 +1890,8 @@ __RING_ENTRIES__
 \t// Single-pass pool scan: match exact cached glyph models first, keep general/recent fallbacks, avoid closure/array churn
 \tlocal anyFree = [];
 \tlocal recentFree = [];
+\tlocal reuseCooldown = self._srvTickDt * 2.2;
+\tif (reuseCooldown < 0.04) reuseCooldown = 0.04;
 \tlocal hasDead = false;
 \tforeach (slot in self._pool)
 \t{
@@ -1775,7 +1902,7 @@ __RING_ENTRIES__
 \t\t\tcontinue;
 \t\t}
 \t\tif (slot.inUse) continue;
-\t\tif ((now - slot.hideAt) <= 0.04)
+\t\tif ((now - slot.hideAt) <= reuseCooldown)
 \t\t{
 \t\t\trecentFree.append(slot);
 \t\t\tcontinue;
@@ -1919,102 +2046,146 @@ __RING_ENTRIES__
 \t}
 };
 
-::AAA_DmgHud.EvalRiseT <- function(t)
+::AAA_DmgHud.GetPlayerInterpPad <- function(ownerIdx, now)
+{
+\tlocal self = ::AAA_DmgHud;
+\tif (ownerIdx in self._interpCache)
+\t{
+\t\tlocal ent = self._interpCache[ownerIdx];
+\t\tif ((now - ent.t) < 1.0) return ent.pad;
+\t}
+\tlocal tickDt = self._srvTickDt;
+\tlocal lerp = (tickDt > 0.020) ? 0.10 : 0.02;
+\ttry
+\t{
+\t\tlocal sInterp = Convars.GetClientConvarValue("cl_interp", ownerIdx);
+\t\tlocal sRatio = Convars.GetClientConvarValue("cl_interp_ratio", ownerIdx);
+\t\tlocal sUp = Convars.GetClientConvarValue("cl_updaterate", ownerIdx);
+\t\tlocal ci = (sInterp != null && sInterp != "") ? sInterp.tofloat() : 0.1;
+\t\tlocal cr = (sRatio != null && sRatio != "") ? sRatio.tofloat() : 2.0;
+\t\tlocal cu = (sUp != null && sUp != "") ? sUp.tofloat() : 30.0;
+\t\tif (cu < 10.0) cu = 10.0;
+\t\tlocal ratioLerp = (cr > 0.0) ? (cr / cu) : 0.0;
+\t\tlerp = (ci > ratioLerp) ? ci : ratioLerp;
+\t}
+\tcatch (e) {}
+\tif (lerp < 0.0) lerp = 0.0;
+\telse if (lerp > 0.25) lerp = 0.25;
+\t// client.dll GetInterpolationAmount ~= lerp + 1 tick; pad lifetime beyond ~25ms baseline
+\t// so full Hermite rise completes cleanly before HideSprite at any tickrate / cl_interp setting.
+\tlocal pad = (lerp + tickDt) - 0.025;
+\tif (pad < 0.0) pad = 0.0;
+\telse if (pad > 0.18) pad = 0.18;
+\tself._interpCache[ownerIdx] <- { t = now, pad = pad };
+\treturn pad;
+};
+
+::AAA_DmgHud.EvalRiseT <- function(t, smoothLaunch = false)
 {
 \tif (t <= 0.0) return 0.0;
 \tif (t >= 1.0) return 1.0;
-\treturn t * (1.80 - 0.80 * t);
+\t// Gentle monotonic ease-out (1.28 -> 0.72 velocity ratio): brisk immediate launch so rapid hits
+\t// clear the spawn zone cleanly even under 100ms 30-Tick lerp with zero top-of-arc catch-up.
+\treturn t * (1.28 - 0.28 * t);
 };
 
-::AAA_DmgHud.PushDmgStack <- function(ownerIdx, targetKey, newAnchor, camRight, upDir, eyeDir, newTotalAdv, unit, isPunch, scaleIdx, now)
+::AAA_DmgHud.ChooseDmgArcParams <- function(st, targetKey, hasKill, now, isMiniSpark = false)
+{
+\tif (!("dmgArcSeq" in st)) st.dmgArcSeq <- 0;
+\tif (!("dmgArcTarget" in st)) st.dmgArcTarget <- 0;
+\tif (!("dmgArcTime" in st)) st.dmgArcTime <- -99.0;
+\tif (targetKey <= 0 || st.dmgArcTarget != targetKey || (now - st.dmgArcTime) > 0.65)
+\t{
+\t\tst.dmgArcSeq = 0;
+\t}
+\tlocal idx = st.dmgArcSeq;
+\tst.dmgArcSeq += 1;
+\tst.dmgArcTarget = targetKey;
+\tst.dmgArcTime = now;
+
+\tif (isMiniSpark)
+\t{
+\t\t// Compact 0.72x ember plume emerging right from behind warm-gold cumulative total (tight stacked overlap).
+\t\tlocal sVx = [1.85, 2.75, 1.35, 2.35, 3.05, 1.65];
+\t\tlocal sVy = [3.95, 3.25, 4.45, 3.60, 2.95, 4.20];
+\t\tlocal sDx = [ 0.04,  0.16, -0.10,  0.10,  0.20, -0.04];
+\t\tlocal sDy = [ 0.04, -0.06,  0.16,  0.00, -0.08,  0.12];
+\t\tlocal k = idx % 6;
+\t\tlocal j = (((idx * 37 + 13) % 100) / 100.0 - 0.5) * 0.22;
+\t\treturn {
+\t\t\tvx = sVx[k] + j * 0.65,
+\t\t\tvy = sVy[k] + j * 0.55,
+\t\t\tgrav = 8.4,
+\t\t\tdx = sDx[k] + j * 0.22,
+\t\t\tdy = sDy[k],
+\t\t\tdur = 0.48,
+\t\t\talign = 0,
+\t\t};
+\t}
+
+\tif (hasKill)
+\t{
+\t\t// Reserve left side strictly for k+N skull combo: compact 1:1 right-curving arcs.
+\t\tlocal kPat = [0.34, 0.84, 0.52, 0.96, 0.28, 0.68];
+\t\tlocal pVal = kPat[idx % kPat.len()];
+\t\tlocal j = (((idx * 43 + 11) % 100) / 100.0 - 0.5) * 0.16;
+\t\tlocal dir = pVal + j;
+\t\tif (dir < 0.22) dir = 0.22;
+\t\treturn {
+\t\t\tvx = dir * 3.45 + 0.62,
+\t\t\tvy = 4.85 + ((idx * 29) % 36) * 0.030,
+\t\t\tgrav = 9.95,
+\t\t\tdx = 0.46 + (dir - 0.22) * 0.25,
+\t\t\tdy = 0.50 + ((idx % 3) - 1) * 0.14,
+\t\t\tdur = 0.74,
+\t\t\talign = 1,
+\t\t};
+\t}
+
+\t// 1:1 HTML-calibrated compact parabolic fountain (scaled by real visible glyph cap-height):
+\t// bursts from a tight central cluster with natural newest-on-top layered overlap.
+\tlocal pat = [0.25, 0.85, -0.45, 0.55, -0.80, 0.10, 0.95, -0.25];
+\tlocal pVal = pat[idx % pat.len()];
+\tlocal j = (((idx * 53 + 17) % 100) / 100.0 - 0.5) * 0.24;
+\tlocal dir = pVal + j;
+\treturn {
+\t\tvx = dir * 3.85 + 0.52,
+\t\tvy = 4.75 + ((idx * 29) % 42) * 0.030,
+\t\tgrav = 9.95,
+\t\tdx = 0.44 + dir * 0.48,
+\t\tdy = 0.50 + ((idx % 3) - 1) * 0.15,
+\t\tdur = 0.74,
+\t\talign = 0,
+\t};
+};
+
+::AAA_DmgHud.BumpDmgDepthLayers <- function(ownerIdx, targetKey, maxDepth)
 {
 \tlocal self = ::AAA_DmgHud;
-\tlocal cand = [];
 \tforeach (p in self._activePopups)
 \t{
-\t\tif (p.tag != "dmg") continue;
-\t\tlocal t = (p.riseDur > 0.0) ? ((now - p.startTime) / p.riseDur) : 1.0;
-\t\tif (t < 0.0) t = 0.0;
-\t\telse if (t > 1.0) t = 1.0;
-\t\tlocal easeT = self.EvalRiseT(t);
+\t\tif (p.ownerIdx != ownerIdx || p.tag != "dmg") continue;
+\t\tif (targetKey > 0 && p.targetKey != targetKey) continue;
+\t\tif (p.depthLayers < maxDepth) p.depthLayers += 1;
+\t}
+};
 
-\t\tlocal sameTgt = (targetKey > 0 && p.targetKey == targetKey);
-\t\tlocal match = sameTgt;
-\t\tif (!match && p.ownerIdx == ownerIdx)
+::AAA_DmgHud.TrimPerTargetDmg <- function(targetKey, maxKeep, now)
+{
+\tlocal self = ::AAA_DmgHud;
+\tif (targetKey <= 0 || maxKeep <= 0) return;
+\tlocal live = [];
+\tforeach (p in self._activePopups)
+\t{
+\t\tif (p.tag == "dmg" && p.targetKey == targetKey && !p.retiring)
 \t\t{
-\t\t\tlocal curAnchor = p.anchorPos + p.riseVec * easeT + p.upDir * p.curPush + p.awayDir * (p.depthLayers * 2.5);
-\t\t\tlocal delta = curAnchor - newAnchor;
-\t\t\tlocal dz = self.VecDot(delta, eyeDir);
-\t\t\tif (dz < 0.0) dz = -dz;
-\t\t\tif (dz < 96.0)
-\t\t\t{
-\t\t\t\tlocal relLeft = self.VecDot(delta, camRight);
-\t\t\t\tlocal pad = 0.25 * unit;
-\t\t\t\tif (relLeft < (newTotalAdv + pad) && (relLeft + p.totalAdv) > -pad)
-\t\t\t\t{
-\t\t\t\t\tmatch = true;
-\t\t\t\t}
-\t\t\t}
+\t\t\tlive.append(p);
 \t\t}
-\t\tif (!match) continue;
-
-\t\tlocal planned = p.anchorPos + p.riseVec * easeT + p.upDir * p.targetPush;
-\t\tcand.append({
-\t\t\tpop = p,
-\t\t\tt = t,
-\t\t\tsameTgt = sameTgt,
-\t\t\tdy = self.VecDot(planned - newAnchor, upDir),
-\t\t});
 \t}
-
-\tif (cand.len() == 0) return;
-
-\tlocal liveSame = [];
-\tfor (local i = 0; i < cand.len(); i += 1)
+\twhile (live.len() >= maxKeep)
 \t{
-\t\tif (cand[i].sameTgt && !cand[i].pop.retiring) liveSame.append(i);
-\t}
-\twhile (liveSame.len() >= self.MAX_PER_TARGET_DMG)
-\t{
-\t\tself.StartFastRetire(cand[liveSame[0]].pop, now, 0.11);
-\t\tliveSame.remove(0);
-\t}
-
-\tif (cand.len() > 1)
-\t{
-\t\tcand.sort(function(a, b) {
-\t\t\tif (a.dy < b.dy) return -1;
-\t\t\tif (a.dy > b.dy) return 1;
-\t\t\treturn 0;
-\t\t});
-\t}
-
-\tlocal baseGap = 0.84 * unit;
-\tlocal firstGap = (isPunch && scaleIdx < 4) ? (0.98 * unit) : baseGap;
-\tlocal prevTop = 0.0;
-\tlocal prevGap = firstGap;
-\tlocal hasFloor = false;
-\tfor (local i = 0; i < cand.len(); i += 1)
-\t{
-\t\tlocal c = cand[i];
-\t\tlocal p = c.pop;
-\t\tlocal dy = c.dy;
-\t\tif (dy < -0.45 * unit) continue;
-
-\t\tlocal rowGap = prevGap;
-\t\tlocal minOther = 0.84 * p.unit;
-\t\tif (hasFloor && minOther > rowGap) rowGap = minOther;
-\t\tlocal floorDy = prevTop + rowGap;
-\t\tif (dy < floorDy)
-\t\t{
-\t\t\tlocal need = floorDy - dy;
-\t\t\tp.targetPush += need;
-\t\t\tdy = floorDy;
-\t\t}
-\t\tif (p.depthLayers < 6) p.depthLayers += 1;
-\t\tprevTop = dy;
-\t\tprevGap = baseGap;
-\t\thasFloor = true;
+\t\tself.StartFastRetire(live[0], now, 0.14);
+\t\tlive.remove(0);
 \t}
 };
 
@@ -2022,13 +2193,16 @@ __RING_ENTRIES__
 {
 \tlocal self = ::AAA_DmgHud;
 \tlocal firstAny = -1;
+\tlocal firstDmg = -1;
 \tfor (local i = 0; i < self._activePopups.len(); i += 1)
 \t{
 \t\tlocal p = self._activePopups[i];
 \t\tif (wantTag != "" && p.tag != wantTag) continue;
 \t\tif (firstAny < 0) firstAny = i;
+\t\tif (wantTag == "" && p.tag == "dmg" && firstDmg < 0) firstDmg = i;
 \t\tif (p.retiring) return i;
 \t}
+\tif (wantTag == "" && firstDmg >= 0) return firstDmg;
 \treturn firstAny;
 };
 
@@ -2098,14 +2272,51 @@ __RING_ENTRIES__
 {
 \tlocal self = ::AAA_DmgHud;
 \tlocal now = Time();
-\tlocal dt = (self._lastThinkTime > 0.0) ? (now - self._lastThinkTime) : 0.01;
+\tlocal rawDt = (self._lastThinkTime > 0.0) ? (now - self._lastThinkTime) : self._srvTickDt;
+\tif (self._wasActiveTick && rawDt >= 0.005 && rawDt <= 0.045)
+\t{
+\t\tif (!self._tickProbed)
+\t\t{
+\t\t\tself._srvTickDt = rawDt;
+\t\t\tself._tickProbed = true;
+\t\t}
+\t\telse
+\t\t{
+\t\t\tself._srvTickDt = self._srvTickDt * 0.7 + rawDt * 0.3;
+\t\t}
+\t}
+\tlocal dt = rawDt;
 \tif (dt < 0.002) dt = 0.01;
 \telse if (dt > 0.05) dt = 0.05;
-\tlocal pushAlpha = dt * 18.0;
-\tif (pushAlpha > 1.0) pushAlpha = 1.0;
+\tlocal lowTick = (self._srvTickDt > 0.020);
+\tlocal pushAlpha = dt * 15.0;
+\tif (lowTick && pushAlpha > 0.45) pushAlpha = 0.45;
+\telse if (pushAlpha > 1.0) pushAlpha = 1.0;
 \tself._lastThinkTime = now;
-\t// Full server tickrate (100Hz @ 100-tick, 30Hz @ 30-tick) while active prevents 40ms EF_NOINTERP freeze & cl_interp stalls; sleep light when idle
-\tif (self._activePopups.len() == 0) return 0.04;
+\tself.PollMenuConvarCommands(now);
+\t// Measure exact server interval_per_tick on first 2 idle ticks, then sleep light when idle;
+\t// when popups are active, run every server tick (30Hz @ 30-tick, 100Hz @ 100-tick) to feed uniform
+\t// samples into client-side CInterpolatedVar Hermite interpolation via SetLocalOrigin().
+\tif (self._activePopups.len() == 0)
+\t{
+\t\tself._wasActiveTick = false;
+\t\tif (!self._tickProbed)
+\t\t{
+\t\t\tif (!self._wasProbeTick)
+\t\t\t{
+\t\t\t\tself._wasProbeTick = true;
+\t\t\t\treturn 0.001;
+\t\t\t}
+\t\t\tif (rawDt >= 0.005 && rawDt <= 0.045)
+\t\t\t{
+\t\t\t\tself._srvTickDt = rawDt;
+\t\t\t\tself._tickProbed = true;
+\t\t\t}
+\t\t\tself._wasProbeTick = false;
+\t\t}
+\t\treturn 0.04;
+\t}
+\tself._wasActiveTick = true;
 
 \tlocal nextList = [];
 \tforeach (p in self._activePopups)
@@ -2119,23 +2330,186 @@ __RING_ENTRIES__
 \t\t\tcontinue;
 \t\t}
 
-\t\tlocal elapsed = now - p.startTime;
-\t\tlocal t = (p.riseDur > 0.0) ? (elapsed / p.riseDur) : 1.0;
-\t\tif (t < 0.0) t = 0.0;
-\t\telse if (t > 1.0) t = 1.0;
-\t\tlocal easeT = self.EvalRiseT(t);
+\t\tlocal motion = ("motion" in p) ? p.motion : "rise";
+\t\tif (motion == "cum")
+\t\t{
+\t\t\t// Style B (Apex Hybrid): anchored warm-gold rolling cumulative total with smooth target tracking,
+\t\t\t// crit red flash + 0.12s scale punch, per-digit Tick-0 snap safety, and gentle idle float-away.
+\t\t\tif (p.isCritCol && !p.retiring && now >= p.critUntil)
+\t\t\t{
+\t\t\t\tlocal goldStr = format("%d %d %d", self.CFG.col_gold[0], self.CFG.col_gold[1], self.CFG.col_gold[2]);
+\t\t\t\tforeach (item in p.items)
+\t\t\t\t{
+\t\t\t\t\tlocal sl = item.slot;
+\t\t\t\t\tif (sl.ent != null && sl.ent.IsValid() && sl.visible)
+\t\t\t\t\t{
+\t\t\t\t\t\t// KeyValue("rendercolor", "R G B") resets m_clrRender.a to 0 in server.dll; restore renderamt=255!
+\t\t\t\t\t\tsl.ent.__KeyValueFromString("rendercolor", goldStr);
+\t\t\t\t\t\tsl.ent.__KeyValueFromInt("renderamt", 255);
+\t\t\t\t\t\tsl.colStr <- goldStr;
+\t\t\t\t\t}
+\t\t\t\t}
+\t\t\t\tp.isCritCol = false;
+\t\t\t}
 
-\t\tlocal pushDiff = p.targetPush - p.curPush;
-\t\tlocal absDiff = (pushDiff < 0.0) ? -pushDiff : pushDiff;
-\t\tif (absDiff > 0.015) p.curPush += pushDiff * pushAlpha;
-\t\telse p.curPush = p.targetPush;
-\t\tlocal moveOff = p.riseVec * easeT + p.upDir * p.curPush + p.awayDir * (p.depthLayers * 2.5);
+\t\t\tlocal startFloatFade = false;
+\t\t\tlocal floatFadeDur = 0.34;
+\t\t\tif (!p.cumFloating && now >= p.floatAt)
+\t\t\t{
+\t\t\t\tp.cumFloating = true;
+\t\t\t\tp.floatStart = now;
+\t\t\t\tp.trackEnt = null;
+\t\t\t\tif (!p.fadeStarted)
+\t\t\t\t{
+\t\t\t\t\tstartFloatFade = true;
+\t\t\t\t\tlocal remF = p.dieAt - now;
+\t\t\t\t\tfloatFadeDur = (remF < 0.08) ? 0.08 : remF;
+\t\t\t\t\tp.fadeStarted = true;
+\t\t\t\t}
+\t\t\t}
+
+\t\t\tlocal drawOrigin = p.curOrigin;
+\t\t\tif (!p.cumFloating)
+\t\t\t{
+\t\t\t\tif (p.trackEnt != null && p.trackEnt.IsValid())
+\t\t\t\t{
+\t\t\t\t\tlocal alive = true;
+\t\t\t\t\tif (p.trackEnt.IsPlayer())
+\t\t\t\t\t{
+\t\t\t\t\t\tif (p.trackEnt.GetHealth() <= 0 || p.trackEnt.IsIncapacitated()) alive = false;
+\t\t\t\t\t}
+\t\t\t\t\telse
+\t\t\t\t\t{
+\t\t\t\t\t\tif (p.trackEnt.GetHealth() <= 0) alive = false;
+\t\t\t\t\t}
+\t\t\t\t\tif (!alive)
+\t\t\t\t\t{
+\t\t\t\t\t\tp.trackEnt = null;
+\t\t\t\t\t\tp.targetDead = true;
+\t\t\t\t\t\tif (p.floatAt > now + 0.38)
+\t\t\t\t\t\t{
+\t\t\t\t\t\t\tp.floatAt = now + 0.38;
+\t\t\t\t\t\t\tp.dieAt = p.floatAt + p.floatDur + p.interpPad;
+\t\t\t\t\t\t}
+\t\t\t\t\t}
+\t\t\t\t\telse
+\t\t\t\t\t{
+\t\t\t\t\t\tlocal liveRaw = self.GetEntityWorldAnchor(p.trackEnt);
+\t\t\t\t\t\tif (liveRaw != null)
+\t\t\t\t\t\t{
+\t\t\t\t\t\t\tlocal fOff = ("frontOffset" in p) ? p.frontOffset : 0.0;
+\t\t\t\t\t\t\tlocal wantOrig = liveRaw + p.eyeDir * (16.0 + fOff) + p.camRight * (0.46 * p.unit) + p.upDir * (0.58 * p.unit);
+\t\t\t\t\t\t\tlocal trackA = dt * 14.0;
+\t\t\t\t\t\t\tif (trackA > 0.65) trackA = 0.65;
+\t\t\t\t\t\t\tp.curOrigin = p.curOrigin + (wantOrig - p.curOrigin) * trackA;
+\t\t\t\t\t\t\tdrawOrigin = p.curOrigin;
+\t\t\t\t\t\t}
+\t\t\t\t\t}
+\t\t\t\t}
+\t\t\t}
+\t\t\telse
+\t\t\t{
+\t\t\t\tlocal ft = (p.floatDur > 0.0) ? ((now - p.floatStart) / p.floatDur) : 1.0;
+\t\t\t\tif (ft < 0.0) ft = 0.0;
+\t\t\t\telse if (ft > 1.25) ft = 1.25;
+\t\t\t\tlocal easeF = ft * (1.28 - 0.28 * ft);
+\t\t\t\tdrawOrigin = p.curOrigin + p.upDir * (1.45 * p.unit * easeF);
+\t\t\t}
+
+\t\t\tlocal doPunchRet = (p.needPunch && !p.punchSent && now > p.punchTick + 0.0001);
+\t\t\tforeach (item in p.items)
+\t\t\t{
+\t\t\t\tlocal ent = item.slot.ent;
+\t\t\t\tif (ent == null || !ent.IsValid()) continue;
+\t\t\t\tif (now <= item.spawnTick + 0.0001) continue;
+\t\t\t\tif (!item.noInterpCleared)
+\t\t\t\t{
+\t\t\t\t\tlocal fxC = NetProps.GetPropInt(ent, "m_fEffects");
+\t\t\t\t\tif ((fxC & 8) != 0) NetProps.SetPropInt(ent, "m_fEffects", fxC & (~8));
+\t\t\t\t\titem.noInterpCleared = true;
+\t\t\t\t}
+\t\t\t\tif (doPunchRet)
+\t\t\t\t{
+\t\t\t\t\tNetProps.SetPropFloat(ent, "m_flScaleTime", 0.12);
+\t\t\t\t\tNetProps.SetPropFloat(ent, "m_flSpriteScale", p.targetScale);
+\t\t\t\t}
+\t\t\t\tlocal tPos = drawOrigin + p.camRight * item.charOff;
+\t\t\t\tlocal lpC = item.lastPos;
+\t\t\t\tlocal movedC = (lpC == null);
+\t\t\t\tif (!movedC)
+\t\t\t\t{
+\t\t\t\t\tlocal dxC = tPos.x - lpC.x;
+\t\t\t\t\tlocal dyC = tPos.y - lpC.y;
+\t\t\t\t\tlocal dzC = tPos.z - lpC.z;
+\t\t\t\t\tif ((dxC * dxC + dyC * dyC + dzC * dzC) >= 0.000001) movedC = true;
+\t\t\t\t}
+\t\t\t\tif (movedC)
+\t\t\t\t{
+\t\t\t\t\tent.SetLocalOrigin(tPos);
+\t\t\t\t\titem.lastPos = tPos;
+\t\t\t\t}
+\t\t\t\tif (startFloatFade)
+\t\t\t\t{
+\t\t\t\t\tNetProps.SetPropFloat(ent, "m_flBrightnessTime", floatFadeDur);
+\t\t\t\t\tNetProps.SetPropInt(ent, "m_nBrightness", 0);
+\t\t\t\t}
+\t\t\t\telse if (item.needFadeIn && !item.fadeInSent && !p.fadeStarted && !p.retiring)
+\t\t\t\t{
+\t\t\t\t\tNetProps.SetPropFloat(ent, "m_flBrightnessTime", 0.055);
+\t\t\t\t\tNetProps.SetPropInt(ent, "m_nBrightness", 255);
+\t\t\t\t\titem.fadeInSent = true;
+\t\t\t\t}
+\t\t\t}
+\t\t\tif (doPunchRet)
+\t\t\t{
+\t\t\t\tp.punchSent = true;
+\t\t\t\tp.needPunch = false;
+\t\t\t}
+\t\t\tnextList.append(p);
+\t\t\tcontinue;
+\t\t}
+
+\t\t// Tick-0 guard: if TickPopups runs on the exact same server tick as SpawnSpriteList,
+\t\t// keep Tick-0's SetOrigin() (EF_NOINTERP) snapshot intact so recycled sprites never streak.
+\t\tif (now <= p.startTime + 0.0001)
+\t\t{
+\t\t\tnextList.append(p);
+\t\t\tcontinue;
+\t\t}
+
+\t\tlocal elapsed = now - p.startTime;
+\t\tlocal smoothLaunch = ("smoothLaunch" in p) ? p.smoothLaunch : false;
+\t\tlocal moveOff = null;
+\t\tif (motion == "arc")
+\t\t{
+\t\t\tlocal dtMove = elapsed;
+\t\t\tlocal maxMove = p.riseDur + 0.05;
+\t\t\tif (dtMove > maxMove) dtMove = maxMove;
+\t\t\tlocal dStep = ("depthStep" in p) ? p.depthStep : 2.6;
+\t\t\tmoveOff = p.velVec * dtMove - p.upDir * (0.5 * p.gravAcc * dtMove * dtMove) + p.awayDir * (p.depthLayers * dStep);
+\t\t}
+\t\telse
+\t\t{
+\t\t\tlocal t = (p.riseDur > 0.0) ? (elapsed / p.riseDur) : 1.0;
+\t\t\tif (t < 0.0) t = 0.0;
+\t\t\telse if (t > 1.0) t = 1.0;
+\t\t\tlocal easeT = self.EvalRiseT(t, smoothLaunch);
+
+\t\t\tlocal pushDiff = p.targetPush - p.curPush;
+\t\t\tlocal absDiff = (pushDiff < 0.0) ? -pushDiff : pushDiff;
+\t\t\tif (absDiff > 0.015) p.curPush += pushDiff * pushAlpha;
+\t\t\telse p.curPush = p.targetPush;
+\t\t\tmoveOff = p.riseVec * easeT + p.upDir * p.curPush + p.awayDir * (p.depthLayers * 2.5);
+\t\t}
 
 \t\tlocal clearNoInterp = !p.noInterpCleared;
+\t\tlocal doFadeIn = (!p.fadeInSent && ("needFadeIn" in p) && p.needFadeIn);
 \t\tlocal doPunch = (!p.punchSent && p.needPunch);
 \t\tlocal rem = p.dieAt - now;
-\t\tlocal doFade = (!p.fadeStarted && rem <= 0.24);
+\t\tlocal fadeWin = ("fadeOutDur" in p) ? p.fadeOutDur : 0.22;
+\t\tlocal doFade = (!p.fadeStarted && rem <= fadeWin);
 \t\tlocal fadeDur = (rem < 0.08) ? 0.08 : rem;
+\t\tlocal peakAlpha = ("peakAlpha" in p) ? p.peakAlpha : 255;
 
 \t\tforeach (item in p.items)
 \t\t{
@@ -2151,18 +2525,39 @@ __RING_ENTRIES__
 \t\t\t}
 \t\t\tif (doPunch)
 \t\t\t{
-\t\t\t\tNetProps.SetPropFloat(ent, "m_flScaleTime", 0.11);
+\t\t\t\tNetProps.SetPropFloat(ent, "m_flScaleTime", smoothLaunch ? 0.13 : 0.11);
 \t\t\t\tNetProps.SetPropFloat(ent, "m_flSpriteScale", p.targetScale);
 \t\t\t}
-\t\t\tent.SetOrigin(item.basePos + moveOff);
-\t\t\tNetProps.SetPropFloat(ent, "m_flSimulationTime", now);
+\t\t\tlocal targetPos = item.basePos + moveOff;
+\t\t\tlocal lp = ("lastPos" in item) ? item.lastPos : null;
+\t\t\tlocal moved = (lp == null);
+\t\t\tif (!moved)
+\t\t\t{
+\t\t\t\tlocal dx = targetPos.x - lp.x;
+\t\t\t\tlocal dy = targetPos.y - lp.y;
+\t\t\t\tlocal dz = targetPos.z - lp.z;
+\t\t\t\tif ((dx * dx + dy * dy + dz * dz) >= 0.000001) moved = true;
+\t\t\t}
+\t\t\tif (moved)
+\t\t\t{
+\t\t\t\t// SetLocalOrigin updates m_vecOrigin, m_cellX/Y/Z, m_flSimulationTime, and spatial partition
+\t\t\t\t// WITHOUT invoking Teleport/EF_NOINTERP, unlocking full display-FPS Hermite interpolation.
+\t\t\t\tent.SetLocalOrigin(targetPos);
+\t\t\t\titem.lastPos = targetPos;
+\t\t\t}
 \t\t\tif (doFade)
 \t\t\t{
 \t\t\t\tNetProps.SetPropFloat(ent, "m_flBrightnessTime", fadeDur);
 \t\t\t\tNetProps.SetPropInt(ent, "m_nBrightness", 0);
 \t\t\t}
+\t\t\telse if (doFadeIn && !p.fadeStarted && !p.retiring)
+\t\t\t{
+\t\t\t\tNetProps.SetPropFloat(ent, "m_flBrightnessTime", 0.055);
+\t\t\t\tNetProps.SetPropInt(ent, "m_nBrightness", peakAlpha);
+\t\t\t}
 \t\t}
 \t\tif (clearNoInterp) p.noInterpCleared = true;
+\t\tif (doFadeIn) p.fadeInSent = true;
 \t\tif (doPunch) p.punchSent = true;
 \t\tif (doFade) p.fadeStarted = true;
 \t\tnextList.append(p);
@@ -2172,7 +2567,7 @@ __RING_ENTRIES__
 \treturn 0.01;
 };
 
-::AAA_DmgHud.ApplySlotVisual <- function(sl, chKey, modelPath, pos, now, scaleVal, colStr, resetInterp)
+::AAA_DmgHud.ApplySlotVisual <- function(sl, chKey, modelPath, pos, now, scaleVal, colStr, resetInterp, initAlpha = 255)
 {
 \tlocal ent = sl.ent;
 \tif (sl.modelKey != chKey)
@@ -2180,12 +2575,15 @@ __RING_ENTRIES__
 \t\tent.SetModel(modelPath);
 \t\tsl.modelKey = chKey;
 \t}
-\tent.SetOrigin(pos);
-\tNetProps.SetPropFloat(ent, "m_flSimulationTime", now);
 \tif (resetInterp)
 \t{
-\t\tlocal fx = NetProps.GetPropInt(ent, "m_fEffects");
-\t\tNetProps.SetPropInt(ent, "m_fEffects", fx | 8); // EF_NOINTERP: snap cleanly on Tick 0
+\t\t// Tick 0 snap: SetOrigin() invokes Teleport + EF_NOINTERP (auto-cleared after Tick-0 snapshot)
+\t\tent.SetOrigin(pos);
+\t}
+\telse
+\t{
+\t\t// Continuous in-place update (e.g. active HP ring): preserve client Hermite interpolation
+\t\tent.SetLocalOrigin(pos);
 \t}
 \tNetProps.SetPropFloat(ent, "m_flScaleTime", 0.0);
 \tNetProps.SetPropFloat(ent, "m_flSpriteScale", scaleVal);
@@ -2195,7 +2593,7 @@ __RING_ENTRIES__
 \t\tsl.colStr <- colStr;
 \t}
 \tNetProps.SetPropFloat(ent, "m_flBrightnessTime", 0.0);
-\tNetProps.SetPropInt(ent, "m_nBrightness", 255);
+\tNetProps.SetPropInt(ent, "m_nBrightness", initAlpha);
 \tent.__KeyValueFromInt("renderamt", 255);
 \tif (!sl.visible)
 \t{
@@ -2204,7 +2602,7 @@ __RING_ENTRIES__
 \t}
 };
 
-::AAA_DmgHud.SpawnSpriteList <- function(ownerIdx, tag, targetKeys, targetModels, itemAdvs, totalAdv, anchorPos, camRight, camUp, scaleIdx, rgbArr, dur, riseVec, alignMode, isPunch, targetKey = 0, awayDir = null, unit = 16.06)
+::AAA_DmgHud.SpawnSpriteList <- function(ownerIdx, tag, targetKeys, targetModels, itemAdvs, totalAdv, anchorPos, camRight, camUp, scaleIdx, rgbArr, dur, riseVec, alignMode, isPunch, targetKey = 0, awayDir = null, unit = 16.06, lane = 0)
 {
 \t// alignMode: -1 = right-align ending at anchorPos, 0 = centered, +1 = left-align starting at anchorPos
 \tlocal self = ::AAA_DmgHud;
@@ -2220,12 +2618,9 @@ __RING_ENTRIES__
 \tlocal initScale = needPunch ? ((scaleIdx + 1) * 0.25098 + 0.025) : targetScale;
 
 \tlocal now = Time();
+\tlocal interpPad = self.GetPlayerInterpPad(ownerIdx, now);
+\tlocal smoothLaunch = (interpPad >= 0.05);
 \tlocal awayVec = (awayDir != null) ? awayDir : Vector(0, 0, 0);
-\tif (tag == "dmg")
-\t{
-\t\tlocal eyeVec = awayVec * -1.0;
-\t\tself.PushDmgStack(ownerIdx, targetKey, anchorPos, camRight, camUp, eyeVec, totalAdv, unit, needPunch, scaleIdx, now);
-\t}
 \tself.EnforcePopupBudget(tag, now);
 
 \tlocal slots = self.AcquireSlots(targetKeys, targetModels);
@@ -2240,6 +2635,9 @@ __RING_ENTRIES__
 \tif (alignMode > 0) cursor = 0.0;
 \telse if (alignMode < 0) cursor = -totalAdv;
 
+\t// Crisp in-sync 170-FPS fade-in for all new 3D popups (damage, crits, skull +1, pure skull, initial HP ring):
+\t// Tick 0 starts at alpha=115 (immediately legible with zero 100ms invisible lag),
+\t// then Tick 1 ramps 115 -> 255 smoothly over 0.055s in lockstep across all glyphs.
 \tlocal items = [];
 \tfor (local i = 0; i < len; i += 1)
 \t{
@@ -2250,10 +2648,11 @@ __RING_ENTRIES__
 \t\tlocal itemCol = perItem ? rgbArr[i] : rgbArr;
 \t\tlocal colStr = format("%d %d %d", itemCol[0], itemCol[1], itemCol[2]);
 \t\tlocal pos = anchorPos + camRight * centerOffset;
-\t\tself.ApplySlotVisual(sl, chKey, targetModels[i], pos, now, initScale, colStr, true);
+\t\tself.ApplySlotVisual(sl, chKey, targetModels[i], pos, now, initScale, colStr, true, 115);
 \t\titems.append({
 \t\t\tslot = sl,
 \t\t\tbasePos = pos,
+\t\t\tlastPos = pos,
 \t\t});
 \t}
 
@@ -2261,10 +2660,12 @@ __RING_ENTRIES__
 \tself._activePopups.append({
 \t\townerIdx = ownerIdx,
 \t\ttag = tag,
+\t\tmotion = "rise",
 \t\ttargetKey = targetKey,
+\t\tlane = lane,
 \t\tstartTime = now,
 \t\triseDur = dur,
-\t\tdieAt = now + dur,
+\t\tdieAt = now + dur + interpPad,
 \t\tanchorPos = anchorPos,
 \t\tupDir = camUp,
 \t\tawayDir = awayVec,
@@ -2276,6 +2677,11 @@ __RING_ENTRIES__
 \t\tdepthLayers = 0,
 \t\tretiring = false,
 \t\tneedPunch = needPunch,
+\t\tneedFadeIn = true,
+\t\tfadeInSent = false,
+\t\tpeakAlpha = 255,
+\t\tfadeOutDur = 0.22,
+\t\tsmoothLaunch = smoothLaunch,
 \t\tnoInterpCleared = false,
 \t\tpunchSent = false,
 \t\ttargetScale = targetScale,
@@ -2289,7 +2695,361 @@ __RING_ENTRIES__
 \t}
 };
 
-::AAA_DmgHud.SpawnFloatingNumber <- function(ownerIdx, tag, text, anchorPos, camRight, camUp, scaleIdx, rgbArr, dur, riseDistOrVec, alignMode, isPunch, targetKey = 0, awayDir = null)
+::AAA_DmgHud.SpawnParabolicNumber <- function(ownerIdx, tag, text, anchorPos, camRight, camUp, scaleIdx, rgbArr, dur, velVec, gravAcc, alignMode, isPunch, targetKey, awayDir, baseDepth, depthStep = 2.6, initAlpha = 115, peakAlpha = 255, fadeOutDur = 0.22, maxPerTarget = 16, useMiniGlyph = false, maxDepth = 12)
+{
+\tlocal self = ::AAA_DmgHud;
+\tlocal len = text.len();
+\tif (len <= 0) return;
+
+\tlocal sc = scaleIdx;
+\tif (sc < 1) sc = 1;
+\tif (sc > 4) sc = 4;
+\tlocal quadSize = 16.06 * sc;
+\tlocal targetScale = sc * 0.25098 + 0.025;
+\tlocal needPunch = (isPunch && sc < 4);
+\tlocal initScale = needPunch ? ((sc + 1) * 0.25098 + 0.025) : targetScale;
+
+\tlocal styleKey = self.GetStyle();
+\tlocal useMini = (useMiniGlyph && (styleKey in self.MINI_MODELS));
+\tlocal modelMap = useMini ? self.MINI_MODELS[styleKey] : self.MODELS[styleKey];
+\tlocal advMap = useMini ? self.MINI_ADV[styleKey] : self.ADV[styleKey];
+\tlocal keyPfx = useMini ? (styleKey + ":m:") : (styleKey + ":");
+
+\tlocal targetKeys = [];
+\tlocal targetModels = [];
+\tlocal charAdvs = [];
+\tlocal totalAdv = 0.0;
+\tfor (local i = 0; i < len; i += 1)
+\t{
+\t\tlocal ch = text.slice(i, i + 1);
+\t\tif (!(ch in modelMap)) ch = "0";
+\t\tlocal adv = ((ch in advMap) ? advMap[ch] : (useMini ? 0.32 : 0.45)) * quadSize;
+\t\ttargetKeys.append(keyPfx + ch);
+\t\ttargetModels.append(modelMap[ch]);
+\t\tcharAdvs.append(adv);
+\t\ttotalAdv += adv;
+\t}
+
+\tlocal now = Time();
+\tlocal interpPad = self.GetPlayerInterpPad(ownerIdx, now);
+\tlocal smoothLaunch = (interpPad >= 0.05);
+\tlocal awayVec = (awayDir != null) ? awayDir : Vector(0, 0, 0);
+\tself.TrimPerTargetDmg(targetKey, maxPerTarget, now);
+\tself.BumpDmgDepthLayers(ownerIdx, targetKey, maxDepth);
+\tself.EnforcePopupBudget(tag, now);
+
+\tlocal slots = self.AcquireSlots(targetKeys, targetModels);
+\tif (slots.len() < len)
+\t{
+\t\tforeach (sl in slots) self.HideSlot(sl, now);
+\t\treturn;
+\t}
+
+\tlocal colStr = format("%d %d %d", rgbArr[0], rgbArr[1], rgbArr[2]);
+\tlocal cursor = -0.5 * totalAdv;
+\tif (alignMode > 0) cursor = 0.0;
+\telse if (alignMode < 0) cursor = -totalAdv;
+\tlocal depthBaseVec = awayVec * (baseDepth * depthStep);
+
+\tlocal items = [];
+\tfor (local i = 0; i < len; i += 1)
+\t{
+\t\tlocal sl = slots[i];
+\t\tlocal centerOffset = cursor + 0.5 * charAdvs[i];
+\t\tcursor += charAdvs[i];
+\t\tlocal pos = anchorPos + depthBaseVec + camRight * centerOffset;
+\t\tself.ApplySlotVisual(sl, targetKeys[i], targetModels[i], pos, now, initScale, colStr, true, initAlpha);
+\t\titems.append({
+\t\t\tslot = sl,
+\t\t\tbasePos = pos,
+\t\t\tlastPos = pos,
+\t\t});
+\t}
+
+\tlocal wasEmpty = (self._activePopups.len() == 0);
+\tself._activePopups.append({
+\t\townerIdx = ownerIdx,
+\t\ttag = tag,
+\t\tmotion = "arc",
+\t\ttargetKey = targetKey,
+\t\tstartTime = now,
+\t\triseDur = dur,
+\t\tdieAt = now + dur + interpPad,
+\t\tanchorPos = anchorPos,
+\t\tupDir = camUp,
+\t\tawayDir = awayVec,
+\t\ttotalAdv = totalAdv,
+\t\tunit = quadSize,
+\t\tvelVec = velVec,
+\t\tgravAcc = gravAcc,
+\t\tdepthLayers = 0,
+\t\tdepthStep = depthStep,
+\t\tretiring = false,
+\t\tneedPunch = needPunch,
+\t\tneedFadeIn = true,
+\t\tfadeInSent = false,
+\t\tpeakAlpha = peakAlpha,
+\t\tfadeOutDur = fadeOutDur,
+\t\tsmoothLaunch = smoothLaunch,
+\t\tnoInterpCleared = false,
+\t\tpunchSent = false,
+\t\ttargetScale = targetScale,
+\t\tfadeStarted = false,
+\t\titems = items,
+\t});
+\tlocal tent = self.EnsureThinker();
+\tif (wasEmpty && tent != null && tent.IsValid())
+\t{
+\t\tAddThinkToEnt(tent, "DmgHudThink");
+\t}
+};
+
+::AAA_DmgHud.MarkCumulativeTargetDead <- function(ownerIdx, targetKey, now)
+{
+\tlocal self = ::AAA_DmgHud;
+\tforeach (p in self._activePopups)
+\t{
+\t\tif (p.ownerIdx == ownerIdx && p.tag == "dmg_tot" && p.targetKey == targetKey && !p.retiring)
+\t\t{
+\t\t\tp.trackEnt = null;
+\t\t\tp.targetDead = true;
+\t\t\tif (!p.cumFloating && p.floatAt > now + 0.40)
+\t\t\t{
+\t\t\t\tp.floatAt = now + 0.40;
+\t\t\t\tp.dieAt = p.floatAt + p.floatDur + p.interpPad;
+\t\t\t}
+\t\t}
+\t}
+};
+
+::AAA_DmgHud.UpdateOrSpawnCumulativeTotal <- function(ownerIdx, targetEnt, targetKey, dmg, isHs, isKill, anchor, camRight, camUp, eyeDir, scaleIdx, awayDir, frontOffset, now)
+{
+\tlocal self = ::AAA_DmgHud;
+\tlocal sc = scaleIdx;
+\tif (sc < 1) sc = 1;
+\tif (sc > 4) sc = 4;
+\tlocal quadSize = 16.06 * sc;
+\tlocal targetScale = sc * 0.25098 + 0.025;
+\tlocal totPos = anchor + eyeDir * frontOffset + camRight * (0.46 * quadSize) + camUp * (0.58 * quadSize);
+\tlocal interpPad = self.GetPlayerInterpPad(ownerIdx, now);
+\tlocal holdDur = isKill ? 0.42 : 0.88;
+\tlocal floatDur = 0.38;
+
+\tlocal found = null;
+\tforeach (p in self._activePopups)
+\t{
+\t\tif (p.ownerIdx == ownerIdx && p.tag == "dmg_tot" && p.targetKey == targetKey && !p.retiring && !p.cumFloating)
+\t\t{
+\t\t\tif ((now - p.lastHitTime) <= 0.90)
+\t\t\t{
+\t\t\t\tfound = p;
+\t\t\t\tbreak;
+\t\t\t}
+\t\t}
+\t}
+
+\tlocal newTotal = (found != null) ? (found.cumDmg + dmg) : dmg;
+\tlocal text = "-" + newTotal;
+\tlocal len = text.len();
+\tlocal styleKey = self.GetStyle();
+\tlocal modelMap = self.MODELS[styleKey];
+\tlocal advMap = self.ADV[styleKey];
+
+\tlocal targetKeys = [];
+\tlocal targetModels = [];
+\tlocal charAdvs = [];
+\tlocal totalAdv = 0.0;
+\tfor (local i = 0; i < len; i += 1)
+\t{
+\t\tlocal ch = text.slice(i, i + 1);
+\t\tif (!(ch in modelMap)) ch = "0";
+\t\tlocal adv = ((ch in advMap) ? advMap[ch] : 0.45) * quadSize;
+\t\ttargetKeys.append(styleKey + ":" + ch);
+\t\ttargetModels.append(modelMap[ch]);
+\t\tcharAdvs.append(adv);
+\t\ttotalAdv += adv;
+\t}
+
+\tlocal useRed = isHs || (found != null && now < found.critUntil);
+\tlocal critUntil = isHs ? (now + 0.24) : ((found != null && now < found.critUntil) ? found.critUntil : -1.0);
+\tlocal colArr = useRed ? self.CFG.col_red : self.CFG.col_gold;
+\tlocal colStr = format("%d %d %d", colArr[0], colArr[1], colArr[2]);
+\tlocal doPunchNow = ((isHs || isKill) && sc < 4);
+\tlocal applyScale = doPunchNow ? ((sc + 1) * 0.25098 + 0.025) : targetScale;
+
+\tif (found != null)
+\t{
+\t\tlocal oldLen = found.items.len();
+\t\tif (len > oldLen)
+\t\t{
+\t\t\tlocal extraKeys = [];
+\t\t\tlocal extraModels = [];
+\t\t\tfor (local k = oldLen; k < len; k += 1)
+\t\t\t{
+\t\t\t\textraKeys.append(targetKeys[k]);
+\t\t\t\textraModels.append(targetModels[k]);
+\t\t\t}
+\t\t\tlocal extraSlots = self.AcquireSlots(extraKeys, extraModels);
+\t\t\tif (extraSlots.len() < extraKeys.len())
+\t\t\t{
+\t\t\t\tforeach (esl in extraSlots) self.HideSlot(esl, now);
+\t\t\t\treturn { hitCount = found.hitCount, totalAdv = found.totalAdv, origin = found.curOrigin, frontOffset = found.frontOffset, unit = found.unit };
+\t\t\t}
+\t\t\tforeach (esl in extraSlots)
+\t\t\t{
+\t\t\t\tfound.items.append({
+\t\t\t\t\tslot = esl,
+\t\t\t\t\tcharOff = 0.0,
+\t\t\t\t\tbasePos = totPos,
+\t\t\t\t\tlastPos = null,
+\t\t\t\t\tnoInterpCleared = false,
+\t\t\t\t\tspawnTick = now,
+\t\t\t\t\tneedFadeIn = true,
+\t\t\t\t\tfadeInSent = false,
+\t\t\t\t});
+\t\t\t}
+\t\t}
+\t\telse if (len < oldLen)
+\t\t{
+\t\t\tfor (local r = oldLen - 1; r >= len; r -= 1)
+\t\t\t{
+\t\t\t\tself.HideSlot(found.items[r].slot, now);
+\t\t\t\tfound.items.remove(r);
+\t\t\t}
+\t\t}
+
+\t\tlocal delta = totPos - found.curOrigin;
+\t\tif (delta.Length() > 140.0) found.curOrigin = totPos;
+\t\telse found.curOrigin = found.curOrigin + delta * 0.65;
+
+\t\tlocal cursor = 0.0;
+\t\tfor (local i = 0; i < len; i += 1)
+\t\t{
+\t\t\tlocal item = found.items[i];
+\t\t\tlocal sl = item.slot;
+\t\t\tlocal centerOffset = cursor + 0.5 * charAdvs[i];
+\t\t\tcursor += charAdvs[i];
+\t\t\tlocal pos = found.curOrigin + camRight * centerOffset;
+\t\t\tlocal isNewDigit = (i >= oldLen);
+\t\t\tif (sl.ent != null && sl.ent.IsValid())
+\t\t\t{
+\t\t\t\tself.ApplySlotVisual(sl, targetKeys[i], targetModels[i], pos, now, applyScale, colStr, isNewDigit, isNewDigit ? 160 : 255);
+\t\t\t}
+\t\t\titem.charOff = centerOffset;
+\t\t\titem.basePos = pos;
+\t\t\titem.lastPos = pos;
+\t\t}
+
+\t\tfound.cumDmg = newTotal;
+\t\tfound.hitCount += 1;
+\t\tfound.lastHitTime = now;
+\t\tfound.floatAt = now + holdDur;
+\t\tfound.floatDur = floatDur;
+\t\tfound.interpPad = interpPad;
+\t\tfound.dieAt = now + holdDur + floatDur + interpPad;
+\t\tfound.camRight = camRight;
+\t\tfound.upDir = camUp;
+\t\tfound.eyeDir = eyeDir;
+\t\tfound.frontOffset = frontOffset;
+\t\tfound.unit = quadSize;
+\t\tfound.totalAdv = totalAdv;
+\t\tfound.targetScale = targetScale;
+\t\tfound.critUntil = critUntil;
+\t\tfound.isCritCol = useRed;
+\t\tif (isKill)
+\t\t{
+\t\t\tfound.trackEnt = null;
+\t\t\tfound.targetDead = true;
+\t\t}
+\t\telse if (targetEnt != null && targetEnt.IsValid())
+\t\t{
+\t\t\tfound.trackEnt = targetEnt;
+\t\t}
+\t\tif (doPunchNow)
+\t\t{
+\t\t\tfound.needPunch = true;
+\t\t\tfound.punchSent = false;
+\t\t\tfound.punchTick = now;
+\t\t}
+\t\treturn { hitCount = found.hitCount, totalAdv = totalAdv, origin = found.curOrigin, frontOffset = frontOffset, unit = quadSize };
+\t}
+
+\tself.EnforcePopupBudget("dmg_tot", now);
+\tlocal slots = self.AcquireSlots(targetKeys, targetModels);
+\tif (slots.len() < len)
+\t{
+\t\tforeach (sl in slots) self.HideSlot(sl, now);
+\t\treturn { hitCount = 0, totalAdv = 0.0, origin = totPos, frontOffset = frontOffset, unit = quadSize };
+\t}
+
+\tlocal items = [];
+\tlocal cursor = 0.0;
+\tfor (local i = 0; i < len; i += 1)
+\t{
+\t\tlocal sl = slots[i];
+\t\tlocal centerOffset = cursor + 0.5 * charAdvs[i];
+\t\tcursor += charAdvs[i];
+\t\tlocal pos = totPos + camRight * centerOffset;
+\t\tself.ApplySlotVisual(sl, targetKeys[i], targetModels[i], pos, now, applyScale, colStr, true, 130);
+\t\titems.append({
+\t\t\tslot = sl,
+\t\t\tcharOff = centerOffset,
+\t\t\tbasePos = pos,
+\t\t\tlastPos = pos,
+\t\t\tnoInterpCleared = false,
+\t\t\tspawnTick = now,
+\t\t\tneedFadeIn = true,
+\t\t\tfadeInSent = false,
+\t\t});
+\t}
+
+\tlocal awayVec = (awayDir != null) ? awayDir : Vector(0, 0, 0);
+\tlocal wasEmpty = (self._activePopups.len() == 0);
+\tself._activePopups.append({
+\t\townerIdx = ownerIdx,
+\t\ttag = "dmg_tot",
+\t\tmotion = "cum",
+\t\ttargetKey = targetKey,
+\t\tcumDmg = newTotal,
+\t\thitCount = 1,
+\t\tstartTime = now,
+\t\tlastHitTime = now,
+\t\tfloatAt = now + holdDur,
+\t\tfloatDur = floatDur,
+\t\tinterpPad = interpPad,
+\t\tcumFloating = false,
+\t\tfloatStart = 0.0,
+\t\tdieAt = now + holdDur + floatDur + interpPad,
+\t\tcurOrigin = totPos,
+\t\tcamRight = camRight,
+\t\tupDir = camUp,
+\t\teyeDir = eyeDir,
+\t\tfrontOffset = frontOffset,
+\t\tawayDir = awayVec,
+\t\tunit = quadSize,
+\t\ttotalAdv = totalAdv,
+\t\ttrackEnt = isKill ? null : targetEnt,
+\t\ttargetDead = isKill,
+\t\tcritUntil = critUntil,
+\t\tisCritCol = useRed,
+\t\tneedPunch = doPunchNow,
+\t\tpunchSent = false,
+\t\tpunchTick = now,
+\t\ttargetScale = targetScale,
+\t\tpeakAlpha = 255,
+\t\tfadeStarted = false,
+\t\tretiring = false,
+\t\titems = items,
+\t});
+\tlocal tent = self.EnsureThinker();
+\tif (wasEmpty && tent != null && tent.IsValid())
+\t{
+\t\tAddThinkToEnt(tent, "DmgHudThink");
+\t}
+\treturn { hitCount = 1, totalAdv = totalAdv, origin = totPos, frontOffset = frontOffset, unit = quadSize };
+};
+
+::AAA_DmgHud.SpawnFloatingNumber <- function(ownerIdx, tag, text, anchorPos, camRight, camUp, scaleIdx, rgbArr, dur, riseDistOrVec, alignMode, isPunch, targetKey = 0, awayDir = null, lane = 0)
 {
 \tlocal self = ::AAA_DmgHud;
 \tlocal len = text.len();
@@ -2320,7 +3080,7 @@ __RING_ENTRIES__
 \t}
 
 \tlocal riseVec = (typeof(riseDistOrVec) == "float" || typeof(riseDistOrVec) == "integer") ? (camUp * riseDistOrVec) : riseDistOrVec;
-\tself.SpawnSpriteList(ownerIdx, tag, targetKeys, targetModels, charAdvs, totalAdv, anchorPos, camRight, camUp, sc, rgbArr, dur, riseVec, alignMode, isPunch, targetKey, awayDir, quadSize);
+\tself.SpawnSpriteList(ownerIdx, tag, targetKeys, targetModels, charAdvs, totalAdv, anchorPos, camRight, camUp, sc, rgbArr, dur, riseVec, alignMode, isPunch, targetKey, awayDir, quadSize, lane);
 };
 
 ::AAA_DmgHud.SpawnHpRing <- function(ownerIdx, step, anchorPos, camRight, camUp, scaleIdx, rgbArr, dur, riseDist)
@@ -2346,19 +3106,24 @@ __RING_ENTRIES__
 \t\t\tif (sl.ent != null && sl.ent.IsValid())
 \t\t\t{
 \t\t\t\tlocal now = Time();
+\t\t\t\tlocal interpPad = self.GetPlayerInterpPad(ownerIdx, now);
 \t\t\t\tlocal targetScale = sc * 0.25098 + 0.025;
 \t\t\t\tlocal colStr = format("%d %d %d", rgbArr[0], rgbArr[1], rgbArr[2]);
-\t\t\t\tself.ApplySlotVisual(sl, chKey, modelPath, anchorPos, now, targetScale, colStr, false);
+\t\t\t\tself.ApplySlotVisual(sl, chKey, modelPath, anchorPos, now, targetScale, colStr, false, 255);
+\t\t\t\tlocal sameTick = (now <= p.startTime + 0.0001);
 \t\t\t\tp.startTime = now;
 \t\t\t\tp.riseDur = dur;
-\t\t\t\tp.dieAt = now + dur;
+\t\t\t\tp.dieAt = now + dur + interpPad;
 \t\t\t\tp.anchorPos = anchorPos;
 \t\t\t\tp.upDir = camUp;
 \t\t\t\tp.riseVec = camUp * riseDist;
 \t\t\t\tp.targetScale = targetScale;
+\t\t\t\tp.smoothLaunch = (interpPad >= 0.05);
 \t\t\t\tp.fadeStarted = false;
-\t\t\t\tp.noInterpCleared = true;
+\t\t\t\tp.fadeInSent = true;
+\t\t\t\tif (!sameTick) p.noInterpCleared = true;
 \t\t\t\tp.items[0].basePos = anchorPos;
+\t\t\t\tp.items[0].lastPos = anchorPos;
 \t\t\t\treturn;
 \t\t\t}
 \t\t}
@@ -2403,12 +3168,17 @@ __RING_ENTRIES__
 \t\t\tcomboHi = 0,
 \t\t\tlastHiKillTime = -999.0,
 \t\t\tdmgSeq = 0,
+\t\t\tdmgArcSeq = 0,
+\t\t\tdmgArcTarget = 0,
+\t\t\tdmgArcTime = -99.0,
 \t\t\tlastHitTime = -999.0,
 \t\t\tlastVictimPos = null,
 \t\t\thsVictims = {},
 \t\t\tanonInfDeaths = [],
 \t\t\twitchPreCredit = [],
 \t\t\tflushScheduled = false,
+\t\t\tflushSeq = 0,
+\t\t\tpendingTime = -1.0,
 \t\t\tpendingDmg = 0,
 \t\t\tpendingHs = false,
 \t\t\tpendingSpecial = false,
@@ -2429,6 +3199,8 @@ __RING_ENTRIES__
 \tif (!("comboCi" in st)) st.comboCi <- 0;
 \tif (!("lastCiKillTime" in st)) st.lastCiKillTime <- -999.0;
 \tif (!("comboSi" in st)) st.comboSi <- 0;
+\tif (!("flushSeq" in st)) st.flushSeq <- 0;
+\tif (!("pendingTime" in st)) st.pendingTime <- -1.0;
 \tif (!("lastSiKillTime" in st)) st.lastSiKillTime <- -999.0;
 \tif (!("comboHi" in st)) st.comboHi <- 0;
 \tif (!("lastHiKillTime" in st)) st.lastHiKillTime <- -999.0;
@@ -3476,14 +4248,16 @@ __RING_ENTRIES__
 \tlocal hv = self.NormalizeAudioVol(self.CFG.hm_vol, 50);
 \tlocal uv = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
 \treturn {
-\t\tv = 4,
+\t\tv = 5,
 \t\tenabled = self.CFG.enabled,
 \t\tpopup_mode = self.NormalizePopupMode(self.CFG.popup_mode),
+\t\tdmg_anim = self.NormalizeDmgAnim(self.CFG.dmg_anim),
 \t\toutline = self.CFG.outline,
 \t\tsize_bias = self.CFG.size_bias,
 \t\tshow_common_dmg = self.CFG.show_common_dmg,
 \t\tshow_si_dmg = self.CFG.show_si_dmg,
-\t\tshow_target_hp = self.CFG.show_target_hp,
+\t\tshow_target_hp = (self.NormalizeHpRingMode(self.CFG.hp_ring_mode) != "off"),
+\t\thp_ring_mode = self.NormalizeHpRingMode(self.CFG.hp_ring_mode),
 \t\thud_enabled = self.CFG.hud_enabled,
 \t\thud_force = self.CFG.hud_force,
 \t\thud_mode = self.CFG.hud_mode,
@@ -3494,6 +4268,7 @@ __RING_ENTRIES__
 \t\thud_step = self.NormalizeHudStep(self.CFG.hud_step),
 \t\tignore_fire_dot = self.CFG.ignore_fire_dot,
 \t\tmenu_lang = self.CFG.menu_lang,
+\t\tlang_manual = self.CFG.lang_manual,
 \t\thm_enabled = self.CFG.hm_enabled,
 \t\thm_sound = (hv > 0),
 \t\thm_vol = hv,
@@ -3509,11 +4284,21 @@ __RING_ENTRIES__
 \tlocal pv = ("v" in prefs) ? prefs.v.tointeger() : 3;
 \tif ("enabled" in prefs) self.CFG.enabled = prefs.enabled ? true : false;
 \tif (("popup_mode" in prefs) && (prefs.popup_mode == "all" || prefs.popup_mode == "kill" || prefs.popup_mode == "skull")) self.CFG.popup_mode = prefs.popup_mode;
+\tif ("dmg_anim" in prefs) self.CFG.dmg_anim = self.NormalizeDmgAnim(prefs.dmg_anim);
 \tif (("outline" in prefs) && (prefs.outline in self.MODELS)) self.CFG.outline = prefs.outline;
 \tif ("size_bias" in prefs) self.CFG.size_bias = prefs.size_bias;
 \tif ("show_common_dmg" in prefs) self.CFG.show_common_dmg = prefs.show_common_dmg ? true : false;
 \tif ("show_si_dmg" in prefs) self.CFG.show_si_dmg = prefs.show_si_dmg ? true : false;
 \tif ("show_target_hp" in prefs) self.CFG.show_target_hp = prefs.show_target_hp ? true : false;
+\tif ("hp_ring_mode" in prefs)
+\t{
+\t\tself.CFG.hp_ring_mode = self.NormalizeHpRingMode(prefs.hp_ring_mode);
+\t\tself.CFG.show_target_hp = (self.CFG.hp_ring_mode != "off");
+\t}
+\telse if ("show_target_hp" in prefs)
+\t{
+\t\tself.CFG.hp_ring_mode = self.CFG.show_target_hp ? "fade" : "off";
+\t}
 \tif ("hud_enabled" in prefs) self.CFG.hud_enabled = prefs.hud_enabled ? true : false;
 \tif ("hud_force" in prefs) self.CFG.hud_force = prefs.hud_force ? true : false;
 \tself._userForcedHud = (self.CFG.hud_enabled && self.CFG.hud_force) ? true : false;
@@ -3538,6 +4323,7 @@ __RING_ENTRIES__
 \tif ("hud_step" in prefs) self.CFG.hud_step = self.NormalizeHudStep(prefs.hud_step.tointeger());
 \tif ("ignore_fire_dot" in prefs) self.CFG.ignore_fire_dot = prefs.ignore_fire_dot ? true : false;
 \tif (("menu_lang" in prefs) && (prefs.menu_lang == "cn" || prefs.menu_lang == "en")) self.CFG.menu_lang = prefs.menu_lang;
+\tif ("lang_manual" in prefs) self.CFG.lang_manual = prefs.lang_manual ? true : false;
 \tif ("hm_enabled" in prefs) self.CFG.hm_enabled = prefs.hm_enabled ? true : false;
 \tif ("hm_vol" in prefs) self.CFG.hm_vol = self.NormalizeAudioVol(prefs.hm_vol, 50);
 \tif ("ui_vol" in prefs) self.CFG.ui_vol = self.NormalizeAudioVol(prefs.ui_vol, 50);
@@ -3546,6 +4332,10 @@ __RING_ENTRIES__
 \t\tif (("hm_sound" in prefs) && !prefs.hm_sound) self.CFG.hm_vol = 0;
 \t\telse if (self.CFG.hm_vol == 100) self.CFG.hm_vol = 50;
 \t\tif (("ui_sfx" in prefs) && !prefs.ui_sfx) self.CFG.ui_vol = 0;
+\t}
+\tif (pv < 5)
+\t{
+\t\tself.CFG.dmg_anim = "apex";
 \t}
 \tself.CFG.hm_sound = (self.CFG.hm_vol > 0);
 \tself.CFG.ui_sfx = (self.CFG.ui_vol > 0);
@@ -3559,7 +4349,7 @@ __RING_ENTRIES__
 \tlocal hv = self.NormalizeAudioVol(self.CFG.hm_vol, 50);
 \tlocal uv = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
 \tlocal data = format(
-\t\t"v=4;enabled=%d;popup_mode=%s;show_common_dmg=%d;show_si_dmg=%d;show_target_hp=%d;hud_enabled=%d;hud_force=%d;hud_pos=%s;hud_scale=%s;hud_off_x=%d;hud_off_y=%d;hud_step=%d;outline=%s;size_bias=%d;ignore_fire_dot=%d;menu_lang=%s;hm_enabled=%d;hm_sound=%d;hm_vol=%d;ui_sfx=%d;ui_vol=%d;",
+\t\t"v=5;enabled=%d;popup_mode=%s;show_common_dmg=%d;show_si_dmg=%d;show_target_hp=%d;hud_enabled=%d;hud_force=%d;hud_pos=%s;hud_scale=%s;hud_off_x=%d;hud_off_y=%d;hud_step=%d;outline=%s;size_bias=%d;ignore_fire_dot=%d;menu_lang=%s;hm_enabled=%d;hm_sound=%d;hm_vol=%d;ui_sfx=%d;ui_vol=%d;",
 \t\tself.CFG.enabled ? 1 : 0,
 \t\tself.NormalizePopupMode(self.CFG.popup_mode),
 \t\tself.CFG.show_common_dmg ? 1 : 0,
@@ -3581,7 +4371,7 @@ __RING_ENTRIES__
 \t\thv,
 \t\t(uv > 0) ? 1 : 0,
 \t\tuv
-\t);
+\t) + format("lang_manual=%d;dmg_anim=%s;hp_ring_mode=%s;", self.CFG.lang_manual ? 1 : 0, self.NormalizeDmgAnim(self.CFG.dmg_anim), self.NormalizeHpRingMode(self.CFG.hp_ring_mode));
 \ttry { StringToFile(self.PREFS_FILE, data); } catch (e) {}
 };
 
@@ -3601,7 +4391,7 @@ __RING_ENTRIES__
 \t\tif (eq == null || eq <= 0) continue;
 \t\tlocal k = strip(clean.slice(0, eq));
 \t\tlocal v = strip(clean.slice(eq + 1));
-\t\tif (k == "enabled" || k == "show_common_dmg" || k == "show_si_dmg" || k == "show_target_hp" || k == "hud_enabled" || k == "hud_force" || k == "ignore_fire_dot" || k == "hm_enabled" || k == "hm_sound" || k == "ui_sfx")
+\t\tif (k == "enabled" || k == "show_common_dmg" || k == "show_si_dmg" || k == "show_target_hp" || k == "hud_enabled" || k == "hud_force" || k == "ignore_fire_dot" || k == "hm_enabled" || k == "hm_sound" || k == "ui_sfx" || k == "lang_manual")
 \t\t{
 \t\t\tprefs[k] <- (v == "1" || v == "true");
 \t\t}
@@ -3619,13 +4409,15 @@ __RING_ENTRIES__
 \t\t\ttry { iv = v.tointeger(); } catch (e3) { iv = 0; }
 \t\t\tprefs[k] <- iv;
 \t\t}
-\t\telse if (k == "hud_pos" || k == "hud_scale" || k == "outline" || k == "popup_mode" || k == "menu_lang")
+\t\telse if (k == "hud_pos" || k == "hud_scale" || k == "outline" || k == "popup_mode" || k == "menu_lang" || k == "dmg_anim" || k == "hp_ring_mode")
 \t\t{
 \t\t\tprefs[k] <- v;
 \t\t}
 \t}
 \tif (prefs.len() == 0) return false;
-\tlocal needUpgradeSave = (!("v" in prefs) || prefs.v < 4);
+\tlocal legacyLangPresent = (!("lang_manual" in prefs) && ("menu_lang" in prefs) && (prefs.menu_lang == "cn" || prefs.menu_lang == "en"));
+\tif (legacyLangPresent) prefs.lang_manual <- true;
+\tlocal needUpgradeSave = (!("v" in prefs) || prefs.v < 5 || legacyLangPresent);
 \tself.ApplyPrefs(prefs);
 \tif (needUpgradeSave) self.SavePrefsToDisk();
 \treturn true;
@@ -3673,6 +4465,7 @@ __RING_ENTRIES__
 \ttry { RestoreTable("_aaa_dmg_hud_campaign", rec); } catch (e) {}
 \tlocal loadedDisk = self.LoadPrefsFromDisk();
 \tif (!loadedDisk && ("prefs" in rec)) self.ApplyPrefs(rec.prefs);
+\tself.EnsureAutoLanguage(null);
 \tself.ApplyHitmarkerPrefs();
 \tif (("active" in rec) && rec.active == 1 && ("players" in rec) && typeof(rec.players) == "table")
 \t{
@@ -3686,6 +4479,137 @@ __RING_ENTRIES__
 \tself.SaveCampaignState(0);
 };
 
+::AAA_DmgHud.ContainsCjkHanzi <- function(name)
+{
+\tif (name == null || typeof(name) != "string") return false;
+\tlocal n = name.len();
+\tfor (local i = 0; i + 2 < n; i++)
+\t{
+\t\tlocal b0 = name[i] & 0xFF;
+\t\tif (b0 < 0xE4 || b0 > 0xE9) continue;
+\t\tlocal b1 = name[i + 1] & 0xFF;
+\t\tlocal b2 = name[i + 2] & 0xFF;
+\t\tif (b1 < 0x80 || b1 > 0xBF || b2 < 0x80 || b2 > 0xBF) continue;
+\t\tif (b0 == 0xE4 && b1 < 0xB8) continue;
+\t\treturn true;
+\t}
+\treturn false;
+};
+
+::AAA_DmgHud.DetectClientLanguage <- function(player = null)
+{
+\tlocal self = ::AAA_DmgHud;
+\tlocal target = null;
+\ttry
+\t{
+\t\tlocal host = GetListenServerHost();
+\t\tif (self.IsHumanSurvivor(host)) target = host;
+\t}
+\tcatch (e0) {}
+\tif (target == null && self.IsHumanSurvivor(player)) target = player;
+\tlocal entIdx = 0;
+\tif (target != null)
+\t{
+\t\ttry { entIdx = target.GetEntityIndex(); } catch (e1) { entIdx = 0; }
+\t}
+
+\t// 1) Check `english` (FCVAR_USERINFO) FIRST: client.dll sets `english=1` strictly when the actual
+\t//    running L4D2 UI language (`-language` launch arg or Steam per-game language) is English,
+\t//    whereas `cl_language` reads the global Steam client registry (HKCU/Software/Valve/Steam/Language)
+\t//    and stays `schinese` even when the user explicitly sets L4D2 to English.
+\tlocal engFlag = "";
+\tif (entIdx > 0)
+\t{
+\t\ttry
+\t\t{
+\t\t\tlocal ev = Convars.GetClientConvarValue("english", entIdx);
+\t\t\tif (ev != null && typeof(ev) == "string") engFlag = strip(ev).tolower();
+\t\t}
+\t\tcatch (e5) {}
+\t}
+\tif (engFlag == "")
+\t{
+\t\ttry
+\t\t{
+\t\t\tlocal sev = Convars.GetStr("english");
+\t\t\tif (sev != null && typeof(sev) == "string") engFlag = strip(sev).tolower();
+\t\t}
+\t\tcatch (e6) {}
+\t}
+\tif (engFlag == "1" || engFlag == "true")
+\t{
+\t\treturn "en";
+\t}
+
+\t// 2) Running a non-English game UI (`english=0`) or convar unavailable: inspect `cl_language`
+\t//    to separate Chinese (`schinese`/`tchinese`) from other non-English locales (`russian`, `japanese`, etc.).
+\tlocal clLang = "";
+\tif (entIdx > 0)
+\t{
+\t\ttry
+\t\t{
+\t\t\tlocal cv = Convars.GetClientConvarValue("cl_language", entIdx);
+\t\t\tif (cv != null && typeof(cv) == "string") clLang = strip(cv).tolower();
+\t\t}
+\t\tcatch (e2) {}
+\t}
+\tif (clLang == "")
+\t{
+\t\ttry
+\t\t{
+\t\t\tlocal sv = Convars.GetStr("cl_language");
+\t\t\tif (sv != null && typeof(sv) == "string") clLang = strip(sv).tolower();
+\t\t}
+\t\tcatch (e3) {}
+\t}
+
+\tif (clLang == "schinese" || clLang == "tchinese" || clLang == "simplified chinese" || clLang == "traditional chinese" || clLang == "chinese" || clLang == "zh" || clLang.find("chinese") != null)
+\t{
+\t\treturn "cn";
+\t}
+\tif (clLang != "" && clLang != "english" && clLang != "unknown")
+\t{
+\t\treturn "en";
+\t}
+
+\t// 3) Rare case: English Steam client (`cl_language=english` or empty) running a non-English game UI
+\t//    (`english=0`, e.g. `-language schinese`): disambiguate Chinese via UTF-8 Hanzi in player name.
+\tif (engFlag == "0" || engFlag == "false")
+\t{
+\t\tif (target != null)
+\t\t{
+\t\t\tlocal pname = "";
+\t\t\ttry { pname = target.GetPlayerName(); } catch (e4) { pname = ""; }
+\t\t\tif (self.ContainsCjkHanzi(pname)) return "cn";
+\t\t}
+\t}
+\treturn "en";
+};
+
+::AAA_DmgHud.EnsureAutoLanguage <- function(player = null)
+{
+\tlocal self = ::AAA_DmgHud;
+\tif (self.CFG.lang_manual)
+\t{
+\t\tself._langDetected = true;
+\t\treturn;
+\t}
+\tif (self._langDetected) return;
+\tlocal hasTarget = false;
+\ttry
+\t{
+\t\tlocal host = GetListenServerHost();
+\t\tif (self.IsHumanSurvivor(host)) hasTarget = true;
+\t}
+\tcatch (e) {}
+\tif (!hasTarget && self.IsHumanSurvivor(player)) hasTarget = true;
+\tself.CFG.menu_lang = self.DetectClientLanguage(player);
+\tif (hasTarget)
+\t{
+\t\tself._langDetected = true;
+\t}
+};
+
 ::AAA_DmgHud.HydrateConnectedPlayers <- function()
 {
 \tlocal self = ::AAA_DmgHud;
@@ -3695,6 +4619,7 @@ __RING_ENTRIES__
 \t\tif (self.IsHumanSurvivor(p))
 \t\t{
 \t\t\tself.GetPlayerState(p);
+\t\t\tself.EnsureAutoLanguage(p);
 \t\t}
 \t}
 };
@@ -3755,6 +4680,9 @@ __RING_ENTRIES__
 
 \tlocal scaleIdx = self.ComputeScaleForDistance(dist);
 \tlocal unit = 16.06 * scaleIdx;
+\tlocal depthStep = dist * 0.018;
+\tif (depthStep < 2.2) depthStep = 2.2;
+\telse if (depthStep > 4.2) depthStep = 4.2;
 \tlocal statsDirty = false;
 
 \t// 1) Floating Damage (-dmg): shown in "all" mode, independently filterable for Common vs SI/Boss
@@ -3764,13 +4692,41 @@ __RING_ENTRIES__
 \t\tlocal allowDmg = isSpecialTarget ? self.CFG.show_si_dmg : self.CFG.show_common_dmg;
 \t\tif (allowDmg)
 \t\t{
-\t\t\tlocal dmgCol = isHs ? self.CFG.col_red : self.CFG.col_white;
-\t\t\tlocal dmgPos = anchor + basis.right * (0.46 * unit) + basis.up * (0.48 * unit);
-\t\t\tlocal dmgRise = basis.up * (2.65 * unit);
-\t\t\tlocal isPunch = (isHs || isSpecialKill);
+\t\t\tlocal animMode = self.NormalizeDmgAnim(self.CFG.dmg_anim);
 \t\t\tlocal awayDir = eyeDir * -1.0;
-\t\t\tself.SpawnFloatingNumber(entIdx, "dmg", "-" + dmg, dmgPos, basis.right, basis.up, scaleIdx, dmgCol, self.CFG.dur_dmg, dmgRise, 1, isPunch, targetKey, awayDir);
+\t\t\tif (animMode == "apex" && isSpecialTarget && targetKey > 0)
+\t\t\t{
+\t\t\t\t// Style B (Apex Hybrid, default for SI/Tank/Witch): foreground warm-gold rolling total +
+\t\t\t\t// compact 0.72x mini-sparks emerging tightly from behind it in newest-on-top depth order.
+\t\t\t\tlocal frontOff = depthStep * 3.0;
+\t\t\t\tlocal totInfo = self.UpdateOrSpawnCumulativeTotal(entIdx, targetEnt, targetKey, dmg, isHs, (targetDead || isSpecialKill), anchor, basis.right, basis.up, eyeDir, scaleIdx, awayDir, frontOff, now);
+\t\t\t\tif (totInfo.hitCount >= 2)
+\t\t\t\t{
+\t\t\t\t\tlocal spArc = self.ChooseDmgArcParams(st, targetKey, true, now, true);
+\t\t\t\t\tlocal sparkRef = totInfo.origin - eyeDir * totInfo.frontOffset;
+\t\t\t\t\tlocal sparkBase = sparkRef + basis.right * (totInfo.totalAdv * 0.56 + spArc.dx * unit) + basis.up * (spArc.dy * unit);
+\t\t\t\t\tlocal sparkVel = basis.right * (spArc.vx * unit) + basis.up * (spArc.vy * unit);
+\t\t\t\t\tlocal sparkCol = isHs ? self.CFG.col_red : self.CFG.col_white;
+\t\t\t\t\tlocal sparkPeak = isHs ? 225 : 200;
+\t\t\t\t\tlocal sparkInit = isHs ? 125 : 110;
+\t\t\t\t\tself.SpawnParabolicNumber(entIdx, "dmg", "-" + dmg, sparkBase, basis.right, basis.up, scaleIdx, sparkCol, spArc.dur, sparkVel, spArc.grav * unit, spArc.align, false, targetKey, awayDir, 2, depthStep, sparkInit, sparkPeak, 0.16, 8, true, 9);
+\t\t\t\t}
+\t\t\t}
+\t\t\telse
+\t\t\t{
+\t\t\t\t// Style A (1:1 HTML compact parabolic fountain, also used for Common Infected under Hybrid)
+\t\t\t\tlocal dmgCol = isHs ? self.CFG.col_red : self.CFG.col_white;
+\t\t\t\tlocal arc = self.ChooseDmgArcParams(st, targetKey, anyKill, now, false);
+\t\t\t\tlocal dmgPos = anchor + basis.right * (arc.dx * unit) + basis.up * (arc.dy * unit);
+\t\t\t\tlocal dmgVel = basis.right * (arc.vx * unit) + basis.up * (arc.vy * unit);
+\t\t\t\tlocal isPunch = (isHs || isSpecialKill);
+\t\t\t\tself.SpawnParabolicNumber(entIdx, "dmg", "-" + dmg, dmgPos, basis.right, basis.up, scaleIdx, dmgCol, arc.dur, dmgVel, arc.grav * unit, arc.align, isPunch, targetKey, awayDir, 0, depthStep, 115, 255, 0.22, self.MAX_PER_TARGET_DMG, false, 12);
+\t\t\t}
 \t\t}
+\t}
+\telse if ((targetDead || isSpecialKill) && targetKey > 0)
+\t{
+\t\tself.MarkCumulativeTargetDead(entIdx, targetKey, now);
 \t}
 
 \t// 2) Independent Per-Tier Kill Popups (zero cross-tier color or count pollution):
@@ -3815,14 +4771,15 @@ __RING_ENTRIES__
 \t\t{
 \t\t\tlocal kb = killBatches[kIdx];
 \t\t\tlocal killPos = (pMode == "all")
-\t\t\t\t? (anchor - basis.right * (0.42 * unit) + basis.up * ((0.82 + kIdx * 0.92) * unit))
-\t\t\t\t: (anchor + basis.up * ((0.72 + kIdx * 0.92) * unit));
+\t\t\t\t? (anchor + eyeDir * (depthStep * 3.0) - basis.right * (0.42 * unit) + basis.up * ((0.82 + kIdx * 0.92) * unit))
+\t\t\t\t: (anchor + eyeDir * (depthStep * 3.0) + basis.up * ((0.72 + kIdx * 0.92) * unit));
 \t\t\tself.SpawnFloatingNumber(entIdx, "combo", kb.text, killPos, basis.right, basis.up, scaleIdx, kb.col, self.CFG.dur_kill, 2.35 * unit, kAlign, kb.punch);
 \t\t}
 \t}
 
-\t// 3) Circular Remaining HP Ring for SI / Tank / Witch below right lane (updated in-place when active)
-\tif (self.CFG.show_target_hp && showHp)
+\t// 3) Circular Remaining HP Ring for SI / Tank / Witch below right lane (fade / instant-on-kill / off)
+\tlocal hpMode = self.NormalizeHpRingMode(self.CFG.hp_ring_mode);
+\tif (hpMode != "off" && showHp)
 \t{
 \t\tlocal hpStep = 0;
 \t\tif (hpPctOverride >= 0.0)
@@ -3874,12 +4831,19 @@ __RING_ENTRIES__
 \t\t\t}
 \t\t}
 
-\t\tlocal hpCol = self.CFG.col_zero;
-\t\tif (hpStep > 7) hpCol = self.CFG.col_hp;
-\t\telse if (hpStep > 0) hpCol = self.CFG.col_hp_low;
-\t\tlocal hpDur = (hpStep <= 0) ? 0.85 : self.CFG.dur_hp;
-\t\tlocal hpPos = anchor + basis.right * (0.62 * unit) - basis.up * (0.78 * unit);
-\t\tself.SpawnHpRing(entIdx, hpStep, hpPos, basis.right, basis.up, scaleIdx, hpCol, hpDur, 0.70 * unit);
+\t\tif (hpStep <= 0 && hpMode == "instant")
+\t\t{
+\t\t\tself.RetirePopupTag(entIdx, "hp");
+\t\t}
+\t\telse
+\t\t{
+\t\t\tlocal hpCol = self.CFG.col_zero;
+\t\t\tif (hpStep > 7) hpCol = self.CFG.col_hp;
+\t\t\telse if (hpStep > 0) hpCol = self.CFG.col_hp_low;
+\t\t\tlocal hpDur = (hpStep <= 0) ? 0.85 : self.CFG.dur_hp;
+\t\t\tlocal hpPos = anchor + basis.right * (0.62 * unit) - basis.up * (0.78 * unit);
+\t\t\tself.SpawnHpRing(entIdx, hpStep, hpPos, basis.right, basis.up, scaleIdx, hpCol, hpDur, 0.70 * unit);
+\t\t}
 \t}
 
 \tif (statsDirty)
@@ -3888,12 +4852,14 @@ __RING_ENTRIES__
 \t}
 };
 
-::AAA_DmgHud.FlushPlayer <- function(entIdx)
+::AAA_DmgHud.FlushPlayer <- function(entIdx, seq = -1)
 {
 \tlocal self = ::AAA_DmgHud;
 \tif (!(entIdx in self._pStats)) return;
 \tlocal st = self._pStats[entIdx];
+\tif (seq >= 0 && ("flushSeq" in st) && seq != st.flushSeq) return;
 \tst.flushScheduled = false;
+\tst.pendingTime = -1.0;
 
 \tlocal player = st.player;
 \tif (!self.IsHumanSurvivor(player)) return;
@@ -3990,15 +4956,37 @@ __RING_ENTRIES__
 \tself.EmitPopupBundle(aIdx, b.attacker, st, b.dmg, false, true, 0, 0, 0, v, vIdx, false, null, true, -1.0);
 };
 
+::AAA_DmgHud.PreparePendingTick <- function(player, st, now, targetKey = 0, allowSameTargetMerge = true)
+{
+\tlocal self = ::AAA_DmgHud;
+\t// Never coalesce hits from different server ticks, and never merge consecutive single-bullet
+\t// hits on the same target (e.g. rapid SMG/rifle bursts landing 2 usercmds in one 30-Tick frame);
+\t// shotgun buckshot (0x20000000), melee cleaves (0x200000), blasts (0x40), and hurt+death still batch.
+\tlocal diffTick = (st.flushScheduled && ("pendingTime" in st) && st.pendingTime >= 0.0 && (now - st.pendingTime) > 0.001);
+\tlocal sameTgtSingle = (!allowSameTargetMerge && st.pendingDmg > 0 && targetKey > 0 && st.pendingTargetKey == targetKey);
+\tif (diffTick || sameTgtSingle)
+\t{
+\t\tself.FlushPlayer(player.GetEntityIndex(), -1);
+\t}
+\tif (!("pendingTime" in st) || st.pendingTime < 0.0) st.pendingTime <- now;
+};
+
 ::AAA_DmgHud.ScheduleFlush <- function(player, st)
 {
 \tlocal self = ::AAA_DmgHud;
 \tif (!st.flushScheduled)
 \t{
 \t\tst.flushScheduled = true;
+\t\tif (!("flushSeq" in st)) st.flushSeq <- 0;
+\t\tst.flushSeq += 1;
 \t\tlocal eid = player.GetEntityIndex();
-\t\tself.ScheduleCode("::AAA_DmgHud.FlushPlayer(" + eid + ")", 0.0);
+\t\tself.ScheduleCode("::AAA_DmgHud.FlushPlayer(" + eid + "," + st.flushSeq + ")", 0.0);
 \t}
+};
+
+::AAA_DmgHud.GetMenuLang <- function()
+{
+\treturn (::AAA_DmgHud.CFG.menu_lang == "en") ? "en" : "cn";
 };
 
 ::AAA_DmgHud.PrintStatsSummary <- function(targetPlayer, titleTag, titleTagEn = null)
@@ -4100,7 +5088,13 @@ __RING_ENTRIES__
 \tself._lastPlaceSi = "";
 \tself._lastPlaceHi = "";
 \tself._lastPlaceHm = false;
+\tself._menuPollUntil = {};
+\tself._lastMenuPoll = -99.0;
+\tself._lastUccByPlayer = {};
+\tself._convarAckWait = {};
+\tself._convarSeenInit = {};
 \tself.EnsureHudProxyHook();
+\tself.InstallUserCmdHook();
 \tself.PrecacheUiSfx();
 \tself.EnsureHitmarkerLoaded();
 \tself.ApplyHitmarkerPrefs();
@@ -4111,8 +5105,9 @@ __RING_ENTRIES__
 \t// Defer initial UpdateScriptedHud by 0.25s so every other mod's round_start HUDPlace/HUDSetLayout
 \t// runs cleanly first (prevents painting Elem01..14 before external HUD auto-yield is detected on no-intro maps).
 \tself.EnsureHudGuard();
-\tself.ScheduleCode("::AAA_DmgHud.EnsureHitmarkerLoaded(); ::AAA_DmgHud.EnsureThinker(); ::AAA_DmgHud.EnsureWarmPool(16, 6); ::AAA_DmgHud.HydrateConnectedPlayers(); ::AAA_DmgHud.UpdateScriptedHud(true);", 0.25);
+\tself.ScheduleCode("::AAA_DmgHud.EnsureHitmarkerLoaded(); ::AAA_DmgHud.EnsureThinker(); ::AAA_DmgHud.HydrateConnectedPlayers(); ::AAA_DmgHud.UpdateScriptedHud(true);", 0.25);
 \tself.ScheduleCode("::AAA_DmgHud.InstallUserCmdHook();", 0.50);
+\tself.ScheduleCode("::AAA_DmgHud.EnsureWarmPool(36, 4);", 0.85);
 \tself.ScheduleCode("::AAA_DmgHud.InstallUserCmdHook(); ::AAA_DmgHud.UpdateScriptedHud(true);", 1.60);
 };
 
@@ -4139,6 +5134,7 @@ __RING_ENTRIES__
 \tif (!self.IsHumanSurvivor(p)) return;
 \tself.InitCampaignFromSave();
 \tself.GetPlayerState(p);
+\tself.EnsureAutoLanguage(p);
 \tself.EnsureThinker();
 \tif ((Time() - self._roundStartTime) >= 0.22)
 \t{
@@ -4156,9 +5152,9 @@ __RING_ENTRIES__
 \t\t}
 \t\tself.UpdateScriptedHud(true);
 \t}
-\tif (self._pool.len() < 12)
+\tif (self._pool.len() < 18)
 \t{
-\t\tself.ScheduleCode("::AAA_DmgHud.EnsureWarmPool(16, 6); ::AAA_DmgHud.UpdateScriptedHud(true);", 0.28);
+\t\tself.ScheduleCode("::AAA_DmgHud.EnsureWarmPool(36, 4); ::AAA_DmgHud.UpdateScriptedHud(true);", 0.65);
 \t}
 \tif (self._autoYieldHud && !self._autoYieldNotified)
 \t{
@@ -4168,8 +5164,10 @@ __RING_ENTRIES__
 
 ::AAA_DmgHud.IsFireDotDamage <- function(dmgType, weapon = "")
 {
+\t// Note: In L4D2 server.dll, bit 21 (0x200000) is DMG_MELEE (NOT HL2 DMG_SLOWBURN).
+\t// Real CEntityFlame/CInferno fire DOT always carries DMG_BURN (0x08; e.g. 0x10000008).
 \tif ((dmgType & 0x20000002) != 0) return false;
-\tif ((dmgType & 0x200008) != 0) return true;
+\tif ((dmgType & 0x08) != 0) return true;
 \tlocal w = (weapon != null && typeof(weapon) == "string") ? weapon.tolower() : "";
 \treturn (w == "entityflame" || w == "inferno" || w == "fire_cracker_blast" || w == "molotov");
 };
@@ -4180,7 +5178,9 @@ __RING_ENTRIES__
 \tif (amt <= 0) return false;
 \tif (self.IsFireDotDamage(dmgType, weapon)) return false;
 \tlocal isBullet = ((dmgType & 0x20000002) != 0);
-\tif (!isBullet && (dmgType & 0x10200048) != 0) return false;
+\t// Block non-bullet fake headshots from DMG_DIRECT (0x10000000), DMG_BLAST (0x40), DMG_BURN (0x08);
+\t// allow DMG_MELEE (0x200000) headshots cleanly.
+\tif (!isBullet && (dmgType & 0x10000048) != 0) return false;
 \tlocal w = (weapon != null && typeof(weapon) == "string") ? weapon.tolower() : "";
 \tif (w == "entityflame" || w == "inferno" || w == "fire_cracker_blast" || w == "molotov" || w == "pipe_bomb" || w == "propanecanister" || w == "oxygentank" || w == "gascan" || w == "grenade_launcher_projectile") return false;
 \treturn true;
@@ -4589,6 +5589,7 @@ __RING_ENTRIES__
 \t}
 \tself.MarkKillCredited(kIdx);
 \tlocal st = self.GetPlayerState(attacker);
+\tself.PreparePendingTick(attacker, st, now);
 \tif (kIdx in self._bossLastAttacker) delete self._bossLastAttacker[kIdx];
 \tif (self.CFG.enabled)
 \t{
@@ -4714,6 +5715,7 @@ __RING_ENTRIES__
 \t}
 \tif (!self.CFG.enabled) return;
 
+\tself.PreparePendingTick(attacker, st, Time(), entIdx, (dmgType & 0x20200040) != 0);
 \tif (entIdx > 0) st.pendingTargetKey = entIdx;
 
 \tif ((st.pendingTargetPos == null || isHs) && ent != null && ent.IsValid())
@@ -4796,6 +5798,7 @@ __RING_ENTRIES__
 \t}
 \tif (!self.CFG.enabled) return;
 
+\tself.PreparePendingTick(attacker, st, Time(), vIdx, (dmgType & 0x20200040) != 0);
 \tlocal pos = self.GetEntityWorldAnchor(victim);
 \tif (pos != null) st.pendingTargetPos = pos;
 
@@ -4886,6 +5889,7 @@ __RING_ENTRIES__
 \tlocal gender = ("gender" in params) ? params.gender : 0;
 \tif (eid <= 0 && (gender == 2 || gender == 19 || gender == 0) && self.ConsumeWitchPreCredit(st, now)) return;
 \tself.MarkKillCredited(eid);
+\tself.PreparePendingTick(attacker, st, now);
 \tif (eid > 0 && (eid in self._bossLastAttacker)) delete self._bossLastAttacker[eid];
 \tif (self.CFG.enabled)
 \t{
@@ -4924,6 +5928,7 @@ __RING_ENTRIES__
 \tlocal self = ::AAA_DmgHud;
 \tlocal st = self.GetPlayerState(attacker);
 \tlocal now = Time();
+\tself.PreparePendingTick(attacker, st, now);
 \tlocal isWitchKill = isWitch || (victimEnt != null && victimEnt.IsValid() && victimEnt.GetClassname() == "witch");
 \tlocal pos = (victimEnt != null && victimEnt.IsValid()) ? self.GetEntityWorldAnchor(victimEnt) : null;
 \tif (pos != null) st.pendingTargetPos = pos;
@@ -5057,6 +6062,7 @@ __RING_ENTRIES__
 
 \t\tself.MarkKillCredited(vIdx);
 \t\tlocal st = self.GetPlayerState(attacker);
+\t\tself.PreparePendingTick(attacker, st, now);
 \t\tlocal pos = self.GetEntityWorldAnchor(victim);
 \t\tif (pos != null) st.pendingTargetPos = pos;
 \t\tif (!isHs && canHs && vIdx > 0 && (vIdx in st.hsVictims)) isHs = true;
@@ -5202,6 +6208,7 @@ __RING_ENTRIES__
 \t\tst.totalDmg += 168;
 \t\tst.pendingDmg = 168;
 \t\tst.pendingSpecial = true;
+\t\tst.pendingTargetKey = 9001;
 \t\tst.pendingShowHp = true;
 \t\tst.pendingHpPct = 0.55;
 \t}
@@ -5212,6 +6219,7 @@ __RING_ENTRIES__
 \t\tst.siKills += 1;
 \t\tst.pendingDmg = 180;
 \t\tst.pendingSpecial = true;
+\t\tst.pendingTargetKey = 9001;
 \t\tst.pendingSiKills = 1;
 \t\tst.pendingShowHp = true;
 \t\tst.pendingTargetDead = true;
@@ -5223,6 +6231,7 @@ __RING_ENTRIES__
 \t\tst.hiKills += 1;
 \t\tst.pendingDmg = 320;
 \t\tst.pendingSpecial = true;
+\t\tst.pendingTargetKey = 9002;
 \t\tst.pendingHiKills = 1;
 \t\tst.pendingShowHp = true;
 \t\tst.pendingTargetDead = true;
@@ -5382,6 +6391,45 @@ __RING_ENTRIES__
 \treturn "Medium";
 };
 
+::AAA_DmgHud.NormalizeHpRingMode <- function(mode)
+{
+\tif (mode == "instant" || mode == "fast") return "instant";
+\tif (mode == "off" || mode == "none" || mode == "0") return "off";
+\treturn "fade";
+};
+
+::AAA_DmgHud.GetHpRingLabel <- function(mode, lang)
+{
+\tlocal m = ::AAA_DmgHud.NormalizeHpRingMode(mode);
+\tif (lang == "cn")
+\t{
+\t\tif (m == "instant") return "瞬消";
+\t\tif (m == "off") return "关";
+\t\treturn "渐出";
+\t}
+\tif (m == "instant") return "Instant";
+\tif (m == "off") return "OFF";
+\treturn "Fade";
+};
+
+::AAA_DmgHud.NormalizeDmgAnim <- function(mode)
+{
+\tif (mode == "arc" || mode == "fountain") return "arc";
+\treturn "apex";
+};
+
+::AAA_DmgHud.GetDmgAnimLabel <- function(mode, lang)
+{
+\tlocal m = ::AAA_DmgHud.NormalizeDmgAnim(mode);
+\tif (lang == "cn")
+\t{
+\t\tif (m == "apex") return "累计混合";
+\t\treturn "抛物线";
+\t}
+\tif (m == "apex") return "Hybrid";
+\treturn "Fountain";
+};
+
 ::AAA_DmgHud.NormalizePopupMode <- function(mode)
 {
 \tif (mode == "kill" || mode == "skull") return mode;
@@ -5445,10 +6493,12 @@ __RING_ENTRIES__
 \t}
 \tif (page == "dmg_style" || page == "text" || page == "style")
 \t{
-\t\tlocal r = self.CFG.show_target_hp ? 1 : 0;
+\t\tlocal a = self.NormalizeDmgAnim(self.CFG.dmg_anim);
+\t\tlocal hm = self.NormalizeHpRingMode(self.CFG.hp_ring_mode);
+\t\tlocal r = (hm == "off") ? 0 : ((hm == "instant") ? 2 : 1);
 \t\tlocal o = self.GetStyle();
 \t\tlocal sz = (self.CFG.size_bias < 0) ? "s" : ((self.CFG.size_bias > 0) ? "l" : "m");
-\t\treturn format("DmgHudDmgSt_%s_%d_%s_%s", tag, r, o, sz);
+\t\treturn format("DmgHudDmgSt_%s_%s_%d_%s_%s", tag, a, r, o, sz);
 \t}
 \tif (page == "hud")
 \t{
@@ -5488,7 +6538,11 @@ __RING_ENTRIES__
 \tlocal menuName = self.ResolvePopupMenuName(page, lang);
 \tif (menuName != "" && menuName != "none")
 \t{
-\t\tself.SendClientCmd(p, "show_menu " + menuName + ";", delay);
+\t\tlocal eid = p.GetEntityIndex();
+\t\tself._menuPollUntil[eid] <- Time() + 45.0;
+\t\tself._convarSeenInit[eid] <- true;
+\t\tself.EnsureThinker();
+\t\tself.SendClientCmd(p, "setinfo aaa_dh_cmd _;show_menu " + menuName + ";", delay);
 \t}
 };
 
@@ -5528,11 +6582,14 @@ __RING_ENTRIES__
 \t\t\tcO, cW, stCol(self.CFG.enabled, true),
 \t\t\tcO, cW, self.GetPopupModeLabel(self.CFG.popup_mode, "cn"),
 \t\t\tcO, cW, self.GetDmgTargetLabel("cn")));
-\t\tClientPrint(p, 3, format("%s外观 | %s4.%s血环:%s  %s5.%s描边:%s  %s6.%s字号:%s",
+\t\tlocal hpM = self.NormalizeHpRingMode(self.CFG.hp_ring_mode);
+\t\tlocal hpColCn = ((hpM != "off") ? cG : cO) + self.GetHpRingLabel(hpM, "cn") + cW;
+\t\tClientPrint(p, 3, format("%s外观 | %s4.%s血环:%s  %s5.%s描边:%s  %s6.%s字号:%s  %s15.%s样式:%s",
 \t\t\tcC,
-\t\t\tcO, cW, stCol(self.CFG.show_target_hp, true),
+\t\t\tcO, cW, hpColCn,
 \t\t\tcO, cW, self.GetOutlineLabel(self.GetStyle(), "cn"),
-\t\t\tcO, cW, self.GetSizeLabel(self.CFG.size_bias, "cn")));
+\t\t\tcO, cW, self.GetSizeLabel(self.CFG.size_bias, "cn"),
+\t\t\tcO, cW, self.GetDmgAnimLabel(self.CFG.dmg_anim, "cn")));
 \t\tlocal hudLblCn = self._autoYieldHud ? (cO + "让位" + cW) : stCol(self.CFG.hud_enabled, true);
 \t\tClientPrint(p, 3, format("%s计数 | %s7.%s计数栏:%s  %s8.%s位置:%s  %s9.%s大小:%s  %s0.%s清零",
 \t\t\tcC,
@@ -5545,7 +6602,7 @@ __RING_ENTRIES__
 \t\t\tcO, cW, hmS,
 \t\t\tcO, cW, volCol(hmVol, true),
 \t\t\tcO, cW, stCol(fireOn, true)));
-\t\tClientPrint(p, 3, format("%s系统 | %s13.%s菜单音:%s  %s14.%s语言:中文  %s重置:%s!dh reset",
+\t\tClientPrint(p, 3, format("%s系统 | %s13.%s菜单音:%s  %s14.%sLanguage/语言:中文  %s重置:%s!dh reset",
 \t\t\tcC,
 \t\t\tcO, cW, volCol(uiVol, true),
 \t\t\tcO, cW,
@@ -5562,11 +6619,14 @@ __RING_ENTRIES__
 \t\tcO, cW, stCol(self.CFG.enabled, false),
 \t\tcO, cW, self.GetPopupModeLabel(self.CFG.popup_mode, "en"),
 \t\tcO, cW, self.GetDmgTargetLabel("en")));
-\tClientPrint(p, 3, format("%sLook | %s4.%sRing:%s  %s5.%sOut:%s  %s6.%sSize:%s",
+\tlocal hpMEn = self.NormalizeHpRingMode(self.CFG.hp_ring_mode);
+\tlocal hpColEn = ((hpMEn != "off") ? cG : cO) + self.GetHpRingLabel(hpMEn, "en") + cW;
+\tClientPrint(p, 3, format("%sLook | %s4.%sRing:%s  %s5.%sOut:%s  %s6.%sSize:%s  %s15.%sStyle:%s",
 \t\tcC,
-\t\tcO, cW, stCol(self.CFG.show_target_hp, false),
+\t\tcO, cW, hpColEn,
 \t\tcO, cW, self.GetOutlineLabel(self.GetStyle(), "en"),
-\t\tcO, cW, self.GetSizeLabel(self.CFG.size_bias, "en")));
+\t\tcO, cW, self.GetSizeLabel(self.CFG.size_bias, "en"),
+\t\tcO, cW, self.GetDmgAnimLabel(self.CFG.dmg_anim, "en")));
 \tlocal hudLblEn = self._autoYieldHud ? (cO + "Yield" + cW) : stCol(self.CFG.hud_enabled, false);
 \tClientPrint(p, 3, format("%sHUD  | %s7.%sKillHUD:%s  %s8.%sPos:%s  %s9.%sScale:%s  %s0.%sZero",
 \t\tcC,
@@ -5579,7 +6639,7 @@ __RING_ENTRIES__
 \t\tcO, cW, hmOn,
 \t\tcO, cW, volCol(hmVol, false),
 \t\tcO, cW, stCol(fireOn, false)));
-\tClientPrint(p, 3, format("%sSys  | %s13.%sUIVol:%s  %s14.%sLang:EN  %sReset:%s!dh reset",
+\tClientPrint(p, 3, format("%sSys  | %s13.%sUIVol:%s  %s14.%sLang/语言:EN  %sReset:%s!dh reset",
 \t\tcC,
 \t\tcO, cW, volCol(uiVol, false),
 \t\tcO, cW,
@@ -5702,11 +6762,22 @@ __RING_ENTRIES__
 \t\tself._lastUiSfx = "tick";
 \t\tnotice = (isCn ? "飘字目标 -> " : "Dmg Targets -> ") + self.GetDmgTargetLabel(lang);
 \t}
-\telse if (choice == "3")
+\telse if (choice == "3" || choice == "hp_fade" || choice == "hp_instant" || choice == "hp_off")
 \t{
-\t\tself.CFG.show_target_hp = !self.CFG.show_target_hp;
-\t\tself._lastUiSfx = self.CFG.show_target_hp ? "on" : "off";
-\t\tnotice = (isCn ? "特感/Boss 血环 -> " : "HP Ring -> ") + onOff(self.CFG.show_target_hp, isCn);
+\t\tlocal curH = self.NormalizeHpRingMode(self.CFG.hp_ring_mode);
+\t\tlocal nxtH = "fade";
+\t\tif (choice == "hp_fade") nxtH = "fade";
+\t\telse if (choice == "hp_instant") nxtH = "instant";
+\t\telse if (choice == "hp_off") nxtH = "off";
+\t\telse nxtH = (curH == "fade") ? "instant" : ((curH == "instant") ? "off" : "fade");
+\t\tself.CFG.hp_ring_mode = nxtH;
+\t\tself.CFG.show_target_hp = (nxtH != "off");
+\t\tif (nxtH == "off") self.RetirePopupTag(p.GetEntityIndex(), "hp");
+\t\tself._lastUiSfx = (nxtH == "off") ? "off" : ((curH == "off") ? "on" : "tick");
+\t\tlocal lblH = ((nxtH != "off") ? cG : cO) + self.GetHpRingLabel(nxtH, lang) + cW;
+\t\tlocal extraH = "";
+\t\tif (nxtH == "instant") extraH = isCn ? " (击杀瞬间消失)" : " (Clear on Kill)";
+\t\tnotice = (isCn ? "特感/Boss 血环 -> " : "HP Ring -> ") + lblH + extraH;
 \t}
 \telse if (choice == "4")
 \t{
@@ -5757,6 +6828,17 @@ __RING_ENTRIES__
 \t{
 \t\tself.CFG.size_bias = (self.CFG.size_bias < 0) ? 0 : ((self.CFG.size_bias == 0) ? 1 : -1);
 \t\tnotice = (isCn ? "飘字字号 -> " : "Text Size -> ") + self.GetSizeLabel(self.CFG.size_bias, lang);
+\t}
+\telse if (choice == "dmg_anim" || choice == "anim" || choice == "style" || choice == "anim_arc" || choice == "anim_apex")
+\t{
+\t\tlocal curA = self.NormalizeDmgAnim(self.CFG.dmg_anim);
+\t\tlocal nxtA = "arc";
+\t\tif (choice == "anim_arc") nxtA = "arc";
+\t\telse if (choice == "anim_apex") nxtA = "apex";
+\t\telse nxtA = (curA == "arc") ? "apex" : "arc";
+\t\tself.CFG.dmg_anim = nxtA;
+\t\tself._lastUiSfx = "tick";
+\t\tnotice = (isCn ? "飘字样式 -> " : "Popup Style -> ") + self.GetDmgAnimLabel(nxtA, lang);
 \t}
 \telse if (choice == "11" || choice == "popup_mode" || choice == "mode" || choice == "content" || choice == "pm_all" || choice == "pm_kill" || choice == "pm_skull" || choice == "toggle_skull")
 \t{
@@ -5961,15 +7043,17 @@ __RING_ENTRIES__
 \t{
 \t\tself.CFG.enabled = true;
 \t\tself.CFG.popup_mode = "all";
+\t\tself.CFG.dmg_anim = "apex";
 \t\tself.CFG.show_common_dmg = true;
 \t\tself.CFG.show_si_dmg = true;
 \t\tself.CFG.show_target_hp = true;
+\t\tself.CFG.hp_ring_mode = "fade";
 \t\tself.CFG.outline = "light";
 \t\tself.CFG.size_bias = 0;
 \t\tself._lastUiSfx = "reset";
 \t\tself.PrecacheStyleAssets("light");
-\t\tself.EnsureWarmPool(16, 6);
-\t\tnotice = isCn ? "3D 伤害飘字已全部恢复默认 (开 / 伤害+骷髅 / 全部 / 血环开 / 轻描边 / 中)" : "3D Damage settings reset to default";
+\t\tself.EnsureWarmPool(16, 4);
+\t\tnotice = isCn ? "3D 伤害飘字已全部恢复默认 (开 / 伤害+骷髅 / 累计混合 / 全部 / 血环渐出 / 轻描边 / 中)" : "3D Damage settings reset to default";
 \t}
 \telse if (choice == "hit_default")
 \t{
@@ -5988,9 +7072,11 @@ __RING_ENTRIES__
 \t\tself.EnsureHitmarkerLoaded();
 \t\tself.CFG.enabled = true;
 \t\tself.CFG.popup_mode = "all";
+\t\tself.CFG.dmg_anim = "apex";
 \t\tself.CFG.show_common_dmg = true;
 \t\tself.CFG.show_si_dmg = true;
 \t\tself.CFG.show_target_hp = true;
+\t\tself.CFG.hp_ring_mode = "fade";
 \t\tself.CFG.outline = "light";
 \t\tself.CFG.size_bias = 0;
 \t\tself.CFG.hud_enabled = true;
@@ -6020,15 +7106,17 @@ __RING_ENTRIES__
 \t\tself.CFG.outline = "light";
 \t\tself.CFG.size_bias = 0;
 \t\tself.CFG.popup_mode = "all";
+\t\tself.CFG.dmg_anim = "apex";
 \t\tself._lastUiSfx = "reset";
 \t\tself.PrecacheStyleAssets("light");
-\t\tnotice = isCn ? "飘字样式已恢复默认 (轻描边 / 中 / 伤害+骷髅)" : "Floating text style reset to default (Light / Medium / Dmg+Skulls)";
+\t\tnotice = isCn ? "飘字样式已恢复默认 (累计混合 / 轻描边 / 中 / 伤害+骷髅)" : "Floating text style reset to default (Hybrid / Light / Medium / Dmg+Skulls)";
 \t}
 \telse if (choice == "style_default")
 \t{
 \t\tself.CFG.outline = "light";
 \t\tself.CFG.size_bias = 0;
 \t\tself.CFG.popup_mode = "all";
+\t\tself.CFG.dmg_anim = "apex";
 \t\tself.CFG.hud_pos = "bot";
 \t\tself.CFG.hud_scale = "1080p";
 \t\tself.CFG.hud_off_x = 0;
@@ -6062,6 +7150,7 @@ __RING_ENTRIES__
 \t\tself.CFG.show_common_dmg = true;
 \t\tself.CFG.show_si_dmg = true;
 \t\tself.CFG.show_target_hp = true;
+\t\tself.CFG.hp_ring_mode = "fade";
 \t\tself.CFG.ignore_fire_dot = false;
 \t\tif (("AAA_Hitmarker" in rt) && ("CFG" in rt.AAA_Hitmarker))
 \t\t{
@@ -6077,6 +7166,7 @@ __RING_ENTRIES__
 \t\tself.CFG.show_common_dmg = true;
 \t\tself.CFG.show_si_dmg = true;
 \t\tself.CFG.show_target_hp = true;
+\t\tself.CFG.hp_ring_mode = "fade";
 \t\tself.CFG.hud_enabled = true;
 \t\tself.CFG.hud_force = false;
 \t\tself._autoYieldHud = false;
@@ -6102,10 +7192,11 @@ __RING_ENTRIES__
 \t\tif (hasHm && !rt.AAA_Hitmarker.CFG.enable_sound) hmVol = 0;
 \t\tif (isCn)
 \t\t{
-\t\t\tnotice = format("飘字:%s(%s) 血环:%s 计数栏:%s(%s/%s) 描边:%s 字号:%s 打击反馈:%s 打击音量:%s 菜单音量:%s 火烧:%s | 本局击杀:%d",
+\t\t\tnotice = format("飘字:%s(%s/%s) 血环:%s 计数栏:%s(%s/%s) 描边:%s 字号:%s 打击反馈:%s 打击音量:%s 菜单音量:%s 火烧:%s | 本局击杀:%d",
 \t\t\t\tonOff(self.CFG.enabled, true),
 \t\t\t\tself.GetPopupModeLabel(self.CFG.popup_mode, "cn"),
-\t\t\t\tonOff(self.CFG.show_target_hp, true),
+\t\t\t\tself.GetDmgAnimLabel(self.CFG.dmg_anim, "cn"),
+\t\t\t\tself.GetHpRingLabel(self.CFG.hp_ring_mode, "cn"),
 \t\t\t\tonOff(self.CFG.hud_enabled, true),
 \t\t\t\tself.GetPosLabel(self.CFG.hud_pos, "cn"),
 \t\t\t\tself.NormalizeHudScale(self.CFG.hud_scale),
@@ -6119,10 +7210,11 @@ __RING_ENTRIES__
 \t\t}
 \t\telse
 \t\t{
-\t\t\tnotice = format("Dmg:%s(%s) HP:%s HUD:%s(%s/%s) Out:%s Size:%s HM:%s HitVol:%s UIVol:%s Fire:%s | Kills:%d",
+\t\t\tnotice = format("Dmg:%s(%s/%s) HP:%s HUD:%s(%s/%s) Out:%s Size:%s HM:%s HitVol:%s UIVol:%s Fire:%s | Kills:%d",
 \t\t\t\tonOff(self.CFG.enabled, false),
 \t\t\t\tself.GetPopupModeLabel(self.CFG.popup_mode, "en"),
-\t\t\t\tonOff(self.CFG.show_target_hp, false),
+\t\t\t\tself.GetDmgAnimLabel(self.CFG.dmg_anim, "en"),
+\t\t\t\tself.GetHpRingLabel(self.CFG.hp_ring_mode, "en"),
 \t\t\t\tonOff(self.CFG.hud_enabled, false),
 \t\t\t\tself.GetPosLabel(self.CFG.hud_pos, "en"),
 \t\t\t\tself.NormalizeHudScale(self.CFG.hud_scale),
@@ -6138,6 +7230,8 @@ __RING_ENTRIES__
 \telse if (choice == "12" || choice == "toggle_lang" || choice == "lang")
 \t{
 \t\tself.CFG.menu_lang = (self.CFG.menu_lang == "cn") ? "en" : "cn";
+\t\tself.CFG.lang_manual = true;
+\t\tself._langDetected = true;
 \t\tself._menuLang[p.GetEntityIndex()] <- self.CFG.menu_lang;
 \t\tnotice = (self.CFG.menu_lang == "cn") ? "已切换为中文菜单 (永久保存)" : "Switched to English menu (saved)";
 \t}
@@ -6172,6 +7266,9 @@ __RING_ENTRIES__
 \tif (choice == "12" || choice == "fire") return "10";
 \tif (choice == "13" || choice == "uivol" || choice == "menuvol") return "uivol";
 \tif (choice == "14" || choice == "lang" || choice == "toggle_lang") return "toggle_lang";
+\tif (choice == "15" || choice == "style" || choice == "anim" || choice == "dmg_anim") return "dmg_anim";
+\tif (choice == "arc" || choice == "fountain") return "anim_arc";
+\tif (choice == "apex" || choice == "hybrid") return "anim_apex";
 \tif (choice == "reset" || choice == "default" || choice == "all_default") return "all_default";
 \treturn choice;
 };
@@ -6189,29 +7286,109 @@ __RING_ENTRIES__
 \treturn true;
 };
 
-::AAA_DmgHud.OnUserCmd <- function(player, rawArg)
+::AAA_DmgHud.PollMenuConvarCommands <- function(now)
+{
+\tlocal self = ::AAA_DmgHud;
+\tlocal anyOpen = false;
+\tforeach (_, untilT in self._menuPollUntil)
+\t{
+\t\tif (untilT > now)
+\t\t{
+\t\t\tanyOpen = true;
+\t\t\tbreak;
+\t\t}
+\t}
+\tlocal minInterval = anyOpen ? 0.03 : 0.25;
+\tif ((now - self._lastMenuPoll) < minInterval) return;
+\tself._lastMenuPoll = now;
+
+\tlocal p = null;
+\twhile ((p = Entities.FindByClassname(p, "player")) != null)
+\t{
+\t\tif (!self.IsHumanSurvivor(p)) continue;
+\t\tlocal eid = p.GetEntityIndex();
+\t\tlocal rawVal = "";
+\t\ttry { rawVal = Convars.GetClientConvarValue("aaa_dh_cmd", eid); } catch (eCv) { rawVal = ""; }
+\t\tlocal trimmed = (rawVal != null && typeof(rawVal) == "string") ? strip(rawVal) : "";
+\t\tif (!(eid in self._convarSeenInit))
+\t\t{
+\t\t\tself._convarSeenInit[eid] <- true;
+\t\t\tif (trimmed != "" && trimmed != "_")
+\t\t\t{
+\t\t\t\tself._convarAckWait[eid] <- { arg = trimmed, until = now + 1.0 };
+\t\t\t\tself.SendClientCmd(p, "setinfo aaa_dh_cmd _;", 0.0);
+\t\t\t}
+\t\t\tcontinue;
+\t\t}
+\t\tif (trimmed == "" || trimmed == "_")
+\t\t{
+\t\t\tif (eid in self._convarAckWait) delete self._convarAckWait[eid];
+\t\t\tif (eid in self._lastUccByPlayer) delete self._lastUccByPlayer[eid];
+\t\t\tcontinue;
+\t\t}
+\t\tif (!(trimmed.len() >= 3 && trimmed.slice(0, 3).tolower() == "dh,")) continue;
+\t\tif (eid in self._lastUccByPlayer)
+\t\t{
+\t\t\tlocal u = self._lastUccByPlayer[eid];
+\t\t\tif (u.arg == trimmed && (now - u.t) < 2.50)
+\t\t\t{
+\t\t\t\tcontinue;
+\t\t\t}
+\t\t}
+\t\tif (eid in self._convarAckWait)
+\t\t{
+\t\t\tlocal w = self._convarAckWait[eid];
+\t\t\tif (w.arg == trimmed && now < w.until)
+\t\t\t{
+\t\t\t\tcontinue;
+\t\t\t}
+\t\t}
+\t\tself._convarAckWait[eid] <- { arg = trimmed, until = now + 0.60 };
+\t\tself.SendClientCmd(p, "setinfo aaa_dh_cmd _;", 0.0);
+\t\tself.OnUserCmd(p, trimmed, true);
+\t}
+};
+
+::AAA_DmgHud.OnUserCmd <- function(player, rawArg, fromConvar = false)
 {
 \tlocal self = ::AAA_DmgHud;
 \tlocal now = Time();
-\tif (rawArg == self._lastUccArg && (now - self._lastUccTime) < 0.04) return;
-\tself._lastUccTime = now;
-\tself._lastUccArg = rawArg;
-\tlocal p = self.IsHumanSurvivor(player) ? player : null;
+\tlocal pEnt = player;
+\tif (pEnt != null)
+\t{
+\t\ttry { if ("_ent" in pEnt) pEnt = pEnt._ent; } catch (eW1) {}
+\t\tif (pEnt == player)
+\t\t{
+\t\t\ttry { if ("GetBaseEntity" in pEnt) pEnt = pEnt.GetBaseEntity(); } catch (eW2) {}
+\t\t}
+\t}
+\tlocal p = self.IsHumanSurvivor(pEnt) ? pEnt : null;
 \tif (p == null)
 \t{
 \t\ttry { local h = GetListenServerHost(); if (self.IsHumanSurvivor(h)) p = h; } catch (e) {}
 \t}
 \tif (p == null) return;
+\tif (rawArg == self._lastUccArg && (now - self._lastUccTime) < 0.04) return;
+\tself._lastUccTime = now;
+\tself._lastUccArg = rawArg;
+\tlocal eid = p.GetEntityIndex();
+\tself._convarSeenInit[eid] <- true;
+\tif (!fromConvar)
+\t{
+\t\tself._lastUccByPlayer[eid] <- { arg = rawArg, t = now };
+\t}
 \tlocal parts = split(rawArg, ",");
 \tif (parts.len() < 2) return;
 \tlocal action = strip(parts[1].tolower());
 \tif (action == "close")
 \t{
 \t\tself.PlayUiSfx(p, "off");
+\t\tif (!fromConvar) self.SendClientCmd(p, "setinfo aaa_dh_cmd _;", 0.05);
 \t\treturn;
 \t}
 \tif (action == "open")
 \t{
+\t\tself.EnsureAutoLanguage(p);
 \t\tlocal openLang = self.CFG.menu_lang;
 \t\tif (parts.len() >= 3)
 \t\t{
@@ -6219,25 +7396,28 @@ __RING_ENTRIES__
 \t\t\tif (reqL == "cn" || reqL == "en")
 \t\t\t{
 \t\t\t\topenLang = reqL;
-\t\t\t\tif (self.CFG.menu_lang != reqL)
-\t\t\t\t{
-\t\t\t\t\tself.CFG.menu_lang = reqL;
-\t\t\t\t\tself.SavePrefsToDisk();
-\t\t\t\t}
+\t\t\t\tlocal changed = (!self.CFG.lang_manual || self.CFG.menu_lang != reqL);
+\t\t\t\tself.CFG.menu_lang = reqL;
+\t\t\t\tself.CFG.lang_manual = true;
+\t\t\t\tself._langDetected = true;
+\t\t\t\tif (changed) self.SavePrefsToDisk();
 \t\t\t}
 \t\t}
-\t\tself._menuLang[p.GetEntityIndex()] <- openLang;
+\t\tself._menuLang[eid] <- openLang;
+\t\tself._menuPollUntil[eid] <- now + 45.0;
+\t\tself.EnsureThinker();
 \t\tlocal openMenu = self.ResolvePopupMenuName("main", openLang);
 \t\tlocal uvOpen = self.NormalizeAudioVol(self.CFG.ui_vol, 50);
+\t\tlocal openDelay = fromConvar ? 0.0 : 0.05;
 \t\tif (uvOpen > 0)
 \t\t{
 \t\t\tself.PrecacheUiSfx(uvOpen);
 \t\t\tlocal openSnd = self.ResolveUiSfxPath("nav", uvOpen);
-\t\t\tself.SendClientCmd(p, (openSnd != null ? ("playgamesound " + openSnd + ";") : "") + "show_menu " + openMenu + ";", 0.0);
+\t\t\tself.SendClientCmd(p, "setinfo aaa_dh_cmd _;" + (openSnd != null ? ("playgamesound " + openSnd + ";") : "") + "show_menu " + openMenu + ";", openDelay);
 \t\t}
 \t\telse
 \t\t{
-\t\t\tself.SendClientCmd(p, "show_menu " + openMenu + ";", 0.0);
+\t\t\tself.SendClientCmd(p, "setinfo aaa_dh_cmd _;show_menu " + openMenu + ";", openDelay);
 \t\t}
 \t\treturn;
 \t}
@@ -6264,6 +7444,10 @@ __RING_ENTRIES__
 \t{
 \t\tself.OpenPopupPage(p, reopenTarget, outLang, 0.05);
 \t}
+\telse if (!fromConvar)
+\t{
+\t\tself.SendClientCmd(p, "setinfo aaa_dh_cmd _;", 0.05);
+\t}
 };
 
 ::AAA_DmgHud.HandleUserCmdRaw <- function(player, arg)
@@ -6274,7 +7458,7 @@ __RING_ENTRIES__
 \t{
 \t\tif ("AAA_DmgHud" in getroottable() && "OnUserCmd" in ::AAA_DmgHud)
 \t\t{
-\t\t\t::AAA_DmgHud.OnUserCmd(player, trimmed);
+\t\t\t::AAA_DmgHud.OnUserCmd(player, trimmed, false);
 \t\t\treturn true;
 \t\t}
 \t}
@@ -6284,9 +7468,14 @@ __RING_ENTRIES__
 ::AAA_DmgHud.HandleUserCmdVslib <- function(vplayer, argArray, rawArg)
 {
 \tlocal ent = vplayer;
-\tif (vplayer != null && (typeof(vplayer) == "table" || typeof(vplayer) == "instance"))
+\tif (vplayer != null)
 \t{
-\t\ttry { if ("_ent" in vplayer) ent = vplayer._ent; } catch (e) {}
+\t\t// VSLib.Entity overrides _typeof(), so never gate on typeof(vplayer) == "instance"!
+\t\ttry { if ("_ent" in vplayer) ent = vplayer._ent; } catch (e1) {}
+\t\tif (ent == vplayer)
+\t\t{
+\t\t\ttry { if ("GetBaseEntity" in vplayer) ent = vplayer.GetBaseEntity(); } catch (e2) {}
+\t\t}
 \t}
 \t::AAA_DmgHud.HandleUserCmdRaw(ent, rawArg);
 };
@@ -6413,6 +7602,7 @@ __RING_ENTRIES__
 \t{
 \t\tself.EnsureHitmarkerLoaded();
 \t\tself.InstallUserCmdHook();
+\t\tself.EnsureAutoLanguage(p);
 \t\tlocal openLang = self.CFG.menu_lang;
 \t\tself._menuLang[eid] <- openLang;
 \t\tself.PlayUiSfx(p, "nav");
@@ -6424,11 +7614,11 @@ __RING_ENTRIES__
 \t{
 \t\tself.EnsureHitmarkerLoaded();
 \t\tself.InstallUserCmdHook();
-\t\tif (self.CFG.menu_lang != "cn")
-\t\t{
-\t\t\tself.CFG.menu_lang = "cn";
-\t\t\tself.SavePrefsToDisk();
-\t\t}
+\t\tlocal changedCn = (!self.CFG.lang_manual || self.CFG.menu_lang != "cn");
+\t\tself.CFG.menu_lang = "cn";
+\t\tself.CFG.lang_manual = true;
+\t\tself._langDetected = true;
+\t\tif (changedCn) self.SavePrefsToDisk();
 \t\tself._menuLang[eid] <- "cn";
 \t\tself.PlayUiSfx(p, "nav");
 \t\tself.OpenPopupPage(p, "main", "cn", 0.0);
@@ -6439,11 +7629,11 @@ __RING_ENTRIES__
 \t{
 \t\tself.EnsureHitmarkerLoaded();
 \t\tself.InstallUserCmdHook();
-\t\tif (self.CFG.menu_lang != "en")
-\t\t{
-\t\t\tself.CFG.menu_lang = "en";
-\t\t\tself.SavePrefsToDisk();
-\t\t}
+\t\tlocal changedEn = (!self.CFG.lang_manual || self.CFG.menu_lang != "en");
+\t\tself.CFG.menu_lang = "en";
+\t\tself.CFG.lang_manual = true;
+\t\tself._langDetected = true;
+\t\tif (changedEn) self.SavePrefsToDisk();
 \t\tself._menuLang[eid] <- "en";
 \t\tself.PlayUiSfx(p, "nav");
 \t\tself.OpenPopupPage(p, "main", "en", 0.0);
@@ -6505,10 +7695,11 @@ __RING_ENTRIES__
 \t}
 \telse if (txt == "!dmg" || txt == "!dmg status")
 \t{
-\t\tClientPrint(p, 5, format("[DmgHud %s] %s | mode=%s outline=%s hud=%s(%s:%s@%s) size=%d common=%s si=%s hp=%s | 击杀=%d 特感=%d 高危=%d 爆头=%d | 设置菜单:!dh / !dmghud",
+\t\tClientPrint(p, 5, format("[DmgHud %s] %s | mode=%s style=%s outline=%s hud=%s(%s:%s@%s) size=%d common=%s si=%s hp=%s | 击杀=%d 特感=%d 高危=%d 爆头=%d | 设置菜单:!dh / !dmghud",
 \t\t\tself.VERSION,
 \t\t\tself.CFG.enabled ? "ON" : "OFF",
 \t\t\tself.NormalizePopupMode(self.CFG.popup_mode),
+\t\t\tself.NormalizeDmgAnim(self.CFG.dmg_anim),
 \t\t\tself.GetStyle(),
 \t\t\tself.CFG.hud_enabled ? "ON" : "OFF",
 \t\t\tself.CFG.hud_mode,
@@ -6517,7 +7708,7 @@ __RING_ENTRIES__
 \t\t\tself.CFG.size_bias,
 \t\t\tself.CFG.show_common_dmg ? "ON" : "OFF",
 \t\t\tself.CFG.show_si_dmg ? "ON" : "OFF",
-\t\t\tself.CFG.show_target_hp ? "ON" : "OFF",
+\t\t\tself.NormalizeHpRingMode(self.CFG.hp_ring_mode),
 \t\t\tst.kills, st.siKills, st.hiKills, st.hs));
 \t}
 \telse if (txt == "!dmg skull" || txt == "!dmg skulls" || txt == "!dmg mode all" || txt == "!dmg mode kill" || txt == "!dmg mode skull" || txt == "!dmg num on" || txt == "!dmg num off" || txt == "!dmg numbers on" || txt == "!dmg numbers off")
@@ -6580,17 +7771,18 @@ __RING_ENTRIES__
 \t\tself.SavePrefsToDisk();
 \t\tClientPrint(p, 5, "[DmgHud] 已开启 3D 伤害与击杀飘字 (已永久保存)");
 \t}
-\telse if (txt == "!dmg hp on")
+\telse if (txt == "!dmg hp" || txt == "!dmg hp on" || txt == "!dmg hp fade" || txt == "!dmg hp instant" || txt == "!dmg hp fast" || txt == "!dmg hp off")
 \t{
-\t\tself.CFG.show_target_hp = true;
-\t\tself.SavePrefsToDisk();
-\t\tClientPrint(p, 5, "[DmgHud] 已开启特感/Tank 血量圆环 (已永久保存)");
-\t}
-\telse if (txt == "!dmg hp off")
-\t{
-\t\tself.CFG.show_target_hp = false;
-\t\tself.SavePrefsToDisk();
-\t\tClientPrint(p, 5, "[DmgHud] 已关闭特感/Tank 血量圆环 (已永久保存)");
+\t\tlocal actH = "3";
+\t\tif (txt == "!dmg hp on" || txt == "!dmg hp fade") actH = "hp_fade";
+\t\telse if (txt == "!dmg hp instant" || txt == "!dmg hp fast") actH = "hp_instant";
+\t\telse if (txt == "!dmg hp off") actH = "hp_off";
+\t\tlocal msgH = self.ApplyMenuAction(p, actH, self.CFG.menu_lang);
+\t\tif (msgH != "")
+\t\t{
+\t\t\tself.PlayUiSfx(p, self._lastUiSfx);
+\t\t\tClientPrint(p, 3, format("%c", 4) + ((self.CFG.menu_lang == "cn") ? "[伤害HUD] " : "[DmgHUD] ") + format("%c", 1) + msgH);
+\t\t}
 \t}
 \telse if (txt == "!dmg hud on" || txt == "!dmg center on")
 \t{
@@ -6728,6 +7920,18 @@ __RING_ENTRIES__
 \t\tself.SavePrefsToDisk();
 \t\tClientPrint(p, 5, "[DmgHud] 描边风格: 无描边纯投影 (none)");
 \t}
+\telse if (txt == "!dmg style" || txt == "!dmg anim" || txt == "!dmg arc" || txt == "!dmg fountain" || txt == "!dmg apex" || txt == "!dmg hybrid")
+\t{
+\t\tlocal actA = "dmg_anim";
+\t\tif (txt == "!dmg arc" || txt == "!dmg fountain") actA = "anim_arc";
+\t\telse if (txt == "!dmg apex" || txt == "!dmg hybrid") actA = "anim_apex";
+\t\tlocal msgA = self.ApplyMenuAction(p, actA, self.CFG.menu_lang);
+\t\tif (msgA != "")
+\t\t{
+\t\t\tself.PlayUiSfx(p, self._lastUiSfx);
+\t\t\tClientPrint(p, 3, format("%c", 4) + ((self.CFG.menu_lang == "cn") ? "[伤害HUD] " : "[DmgHUD] ") + format("%c", 1) + msgA);
+\t\t}
+\t}
 \telse if (txt == "!dmg reset")
 \t{
 \t\tself.ResetPlayerStats(p);
@@ -6752,11 +7956,13 @@ __RING_ENTRIES__
 ::AAA_DmgHud.EnsureHitmarkerLoaded();
 ::AAA_DmgHud.HydrateConnectedPlayers();
 ::AAA_DmgHud.EnsureHooks();
+::AAA_DmgHud.InstallUserCmdHook();
 ::AAA_DmgHud.EnsureHudProxyHook();
 ::AAA_DmgHud.EnsureThinker();
 ::AAA_DmgHud.EnsureHudGuard();
-::AAA_DmgHud.ScheduleCode("::AAA_DmgHud.InitCampaignFromSave(); ::AAA_DmgHud.EnsureHitmarkerLoaded(); ::AAA_DmgHud.HydrateConnectedPlayers(); ::AAA_DmgHud.EnsureHooks(); ::AAA_DmgHud.EnsureThinker(); ::AAA_DmgHud.EnsureWarmPool(16, 6); ::AAA_DmgHud.UpdateScriptedHud(true); ::AAA_DmgHud.EnsureHudGuard();", 0.35);
+::AAA_DmgHud.ScheduleCode("::AAA_DmgHud.InitCampaignFromSave(); ::AAA_DmgHud.EnsureHitmarkerLoaded(); ::AAA_DmgHud.HydrateConnectedPlayers(); ::AAA_DmgHud.EnsureHooks(); ::AAA_DmgHud.EnsureThinker(); ::AAA_DmgHud.UpdateScriptedHud(true); ::AAA_DmgHud.EnsureHudGuard();", 0.35);
 ::AAA_DmgHud.ScheduleCode("::AAA_DmgHud.InstallUserCmdHook();", 0.50);
+::AAA_DmgHud.ScheduleCode("::AAA_DmgHud.EnsureWarmPool(24, 4);", 0.95);
 ::AAA_DmgHud.ScheduleCode("::AAA_DmgHud.InstallUserCmdHook(); ::AAA_DmgHud.UpdateScriptedHud(true);", 1.60);
 printl("[AAA_DmgHud] Ready " + ::AAA_DmgHud.VERSION + " (120Hz 3D Sprite + 120Hz GPU Triple-Skull HUD)");
 '''
@@ -6764,6 +7970,8 @@ printl("[AAA_DmgHud] Ready " + ::AAA_DmgHud.VERSION + " (120Hz 3D Sprite + 120Hz
         script.replace("__VERSION_TAG__", VERSION_TAG)
         .replace("__MODEL_ENTRIES__", model_entries)
         .replace("__ADV_ENTRIES__", adv_entries)
+        .replace("__MINI_MODEL_ENTRIES__", mini_model_entries)
+        .replace("__MINI_ADV_ENTRIES__", mini_adv_entries)
         .replace("__RING_ENTRIES__", ring_entries)
         .replace("__HUD_CVAR_PACKED__", HUD_CVAR_PACKED)
         .replace("__HUD_CVAR_PACKED_2__", HUD_CVAR_PACKED_2)

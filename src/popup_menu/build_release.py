@@ -35,7 +35,7 @@ sys.path.insert(0, str(SRC_ROOT / "shared"))
 from workshop_pack import build_workshop_vpk  # noqa: E402
 
 VANILLA_CLIENTMENU = RELEASE_DIR / "assets" / "clientmenu_vanilla.txt"
-RELEASE_VERSION_NUM = "0.0.4"
+RELEASE_VERSION_NUM = "0.0.5"
 RELEASE_VERSION_TAG = f"v{RELEASE_VERSION_NUM}"
 OUT_VPK_NAME = f"Custom_Settings_Menu_{RELEASE_VERSION_TAG}.vpk"
 MAIN_PACK_URL = "https://steamcommunity.com/sharedfiles/filedetails/?id=3849650006"
@@ -56,6 +56,14 @@ _STYLE_PREFIX = {
     "def": ">>",
     "dim": ">>",
 }
+
+
+def _dual_cmd(cmd: str) -> str:
+    """Emit dual-channel ClientMenu command: native scripted_user_func + pure-vanilla setinfo fallback."""
+    if cmd.startswith("scripted_user_func dh,"):
+        payload = cmd[len("scripted_user_func "):]
+        return f"scripted_user_func {payload};setinfo aaa_dh_cmd {payload}"
+    return cmd
 
 
 def _fmt_menu_block(
@@ -82,7 +90,7 @@ def _fmt_menu_block(
         lines.extend([
             f'\t\t"{slot}"',
             "\t\t{",
-            f'\t\t\t"command"\t"{cmd}"',
+            f'\t\t\t"command"\t"{_dual_cmd(cmd)}"',
             f'\t\t\t"label"\t\t"{rendered_label}"',
             "\t\t}",
         ])
@@ -167,7 +175,7 @@ def generate_dmghud_clientmenu_blocks() -> str:
                                  f"生效目标: [{_tgt_lbl(c, s)}]" if is_cn else f"Targets: [{_tgt_lbl(c, s)}]",
                                  "hi"),
                                 ("4", f"scripted_user_func dh,page,dmg_style,{lang}",
-                                 "外观与血环 (血环/描边/字号)  >" if is_cn else "Style & HP Ring  >",
+                                 "外观与样式 (血环/描边/字号/样式)  >" if is_cn else "Style & HP Ring  >",
                                  "hi"),
                                 ("5", f"scripted_user_func dh,page,main,{lang}",
                                  "<< 返回" if is_cn else "<< Back",
@@ -175,7 +183,17 @@ def generate_dmghud_clientmenu_blocks() -> str:
                             ],
                         ))
 
-        # 1->4. Module 1 Subpage: Style & HP Ring (2 ring x 3 outlines x 3 sizes = 18 states)
+        # 1->4. Module 1 Subpage: Style & HP Ring (2 anim x 3 ring x 3 outlines x 3 sizes = 54 states)
+        anim_styles = (
+            [("apex", "累计混合"), ("arc", "抛物线")]
+            if is_cn else
+            [("apex", "Hybrid"), ("arc", "Fountain")]
+        )
+        ring_modes = (
+            [(1, "● 渐出", "on"), (2, "● 瞬消", "on"), (0, "○ 关", "off")]
+            if is_cn else
+            [(1, "● Fade", "on"), (2, "● Instant", "on"), (0, "○ OFF", "off")]
+        )
         outlines = (
             [("light", "轻描边"), ("bold", "粗描边"), ("none", "无描边")]
             if is_cn else
@@ -186,30 +204,31 @@ def generate_dmghud_clientmenu_blocks() -> str:
             if is_cn else
             [("s", "Small"), ("m", "Medium"), ("l", "Large")]
         )
-        for r in (0, 1):
-            for o_key, o_lbl in outlines:
-                for s_key, s_lbl in sizes:
-                    blocks.append(_fmt_menu_block(
-                        f"DmgHudDmgSt_{tag}_{r}_{o_key}_{s_key}",
-                        "3D 飘字外观与血环" if is_cn else "3D Style & HP Ring",
-                        [
-                            ("1", f"scripted_user_func dh,3,dmg_style,{lang}",
-                             f"特感/Boss 血环  [{st(r)}]" if is_cn else f"SI / Boss HP Ring  [{st(r)}]",
-                             st_sty(r)),
-                            ("2", f"scripted_user_func dh,5,dmg_style,{lang}",
-                             f"描边风格: [{o_lbl}]" if is_cn else f"Outline: [{o_lbl}]",
-                             "hi"),
-                            ("3", f"scripted_user_func dh,6,dmg_style,{lang}",
-                             f"飘字字号: [{s_lbl}]" if is_cn else f"Text Size: [{s_lbl}]",
-                             "hi"),
-                            ("4", f"scripted_user_func dh,dmg_default,dmg_style,{lang}",
-                             "恢复飘字默认" if is_cn else "Reset 3D Defaults",
-                             "def"),
-                            ("5", f"scripted_user_func dh,page,dmg,{lang}",
-                             "<< 返回" if is_cn else "<< Back",
-                             "dim"),
-                        ],
-                    ))
+        for a_key, a_lbl in anim_styles:
+            for r, r_lbl, r_sty in ring_modes:
+                for o_key, o_lbl in outlines:
+                    for s_key, s_lbl in sizes:
+                        blocks.append(_fmt_menu_block(
+                            f"DmgHudDmgSt_{tag}_{a_key}_{r}_{o_key}_{s_key}",
+                            "3D 飘字外观与样式" if is_cn else "3D Style & HP Ring",
+                            [
+                                ("1", f"scripted_user_func dh,3,dmg_style,{lang}",
+                                 f"特感/Boss 血环: [{r_lbl}]" if is_cn else f"SI / Boss HP Ring: [{r_lbl}]",
+                                 r_sty),
+                                ("2", f"scripted_user_func dh,5,dmg_style,{lang}",
+                                 f"描边风格: [{o_lbl}]" if is_cn else f"Outline: [{o_lbl}]",
+                                 "hi"),
+                                ("3", f"scripted_user_func dh,6,dmg_style,{lang}",
+                                 f"飘字字号: [{s_lbl}]" if is_cn else f"Text Size: [{s_lbl}]",
+                                 "hi"),
+                                ("4", f"scripted_user_func dh,dmg_anim,dmg_style,{lang}",
+                                 f"飘字样式: [{a_lbl}]" if is_cn else f"Popup Style: [{a_lbl}]",
+                                 "hi"),
+                                ("5", f"scripted_user_func dh,page,dmg,{lang}",
+                                 "<< 返回" if is_cn else "<< Back",
+                                 "dim"),
+                            ],
+                        ))
 
         # 2. Module 2: Bottom Kill HUD (2 enabled x 5 positions x 4 scales = 40 states)
         positions = (
@@ -373,7 +392,9 @@ def build_clientmenu_txt() -> bytes:
         "DmgHudMain_CN_010", "DmgHudMain_EN_010",
         "DmgHudDmg_CN_1_a_11", "DmgHudDmg_EN_1_a_11",
         "DmgHudDmg_CN_1_s_01", "DmgHudDmg_EN_1_s_01",
-        "DmgHudDmgSt_CN_1_light_m", "DmgHudDmgSt_EN_1_light_m",
+        "DmgHudDmgSt_CN_arc_1_light_m", "DmgHudDmgSt_EN_arc_1_light_m",
+        "DmgHudDmgSt_CN_apex_1_light_m", "DmgHudDmgSt_EN_apex_1_light_m",
+        "DmgHudDmgSt_CN_apex_2_light_m", "DmgHudDmgSt_EN_apex_2_light_m",
         "DmgHudKill_CN_1_bot_1080p", "DmgHudKill_EN_1_bot_1080p",
         "DmgHudNudge_CN_6", "DmgHudNudge_EN_6",
         "DmgHudNudgeOpt_CN_6", "DmgHudNudgeOpt_EN_6",
@@ -383,6 +404,7 @@ def build_clientmenu_txt() -> bytes:
         "DmgHudMain",
     ):
         assert f'"{required}"' in merged, f"Missing {required} in clientmenu.txt"
+    assert "setinfo aaa_dh_cmd dh,page,dmg,cn" in merged, "Missing dual-channel setinfo command in clientmenu.txt"
     return merged.encode("utf-8")
 
 

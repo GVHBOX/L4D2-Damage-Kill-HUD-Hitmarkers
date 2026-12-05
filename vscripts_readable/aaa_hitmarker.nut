@@ -446,8 +446,10 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 
 ::AAA_Hitmarker.IsFireDotDamage <- function(dmgType, weapon = "")
 {
+	// Note: In L4D2 server.dll, bit 21 (0x200000) is DMG_MELEE (NOT HL2 DMG_SLOWBURN).
+	// Real CEntityFlame/CInferno fire DOT always carries DMG_BURN (0x08; e.g. 0x10000008).
 	if ((dmgType & 0x20000002) != 0) return false;
-	if ((dmgType & 0x200008) != 0) return true;
+	if ((dmgType & 0x08) != 0) return true;
 	local w = (weapon != null && typeof(weapon) == "string") ? weapon.tolower() : "";
 	return (w == "entityflame" || w == "inferno" || w == "fire_cracker_blast" || w == "molotov");
 };
@@ -458,7 +460,9 @@ if (!("fire_cooldown" in ::AAA_Hitmarker.CFG)) ::AAA_Hitmarker.CFG.fire_cooldown
 	if (amt <= 0) return false;
 	if (self.IsFireDotDamage(dmgType, weapon)) return false;
 	local isBullet = ((dmgType & 0x20000002) != 0);
-	if (!isBullet && (dmgType & 0x10200048) != 0) return false;
+	// Block non-bullet fake headshots from DMG_DIRECT (0x10000000), DMG_BLAST (0x40), DMG_BURN (0x08);
+	// allow DMG_MELEE (0x200000) headshots cleanly.
+	if (!isBullet && (dmgType & 0x10000048) != 0) return false;
 	local w = (weapon != null && typeof(weapon) == "string") ? weapon.tolower() : "";
 	if (w == "entityflame" || w == "inferno" || w == "fire_cracker_blast" || w == "molotov" || w == "pipe_bomb" || w == "propanecanister" || w == "oxygentank" || w == "gascan" || w == "grenade_launcher_projectile") return false;
 	return true;

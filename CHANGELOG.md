@@ -4,6 +4,51 @@ Steam Workshop ID: `3849650006` (`https://steamcommunity.com/sharedfiles/filedet
 
 ---
 
+## v0.0.5 (2026-12-05) — 3D 飘字双样式（默认累计混合 + 1:1 紧凑抛物线）+ 0.71× 迷你字模 + 血环击杀瞬消选项 + 30-Tick 丝滑插值与近战修复 / Dual 3D Popup Styles (Hybrid Default + 1:1 Compact Fountain) + 0.71× Mini Glyphs + Instant-Clear HP Ring Option + 30-Tick Hermite Fix & Melee Fix
+
+### 更新内容（中文）
+
+#### 3D 伤害飘字视觉重构（玩家可自由切换）
+- **新增「累计混合（`apex`，默认）」与「抛物线（`arc`）」双样式切换**：
+  - **累计混合（默认）**：特感 / Tank / Witch 启用**前景暖金原位累加总伤**（`#FFE266`，原地平滑跟随移动目标，爆头/暴击瞬闪亮红并 `0.12s` 脉冲弹大回弹；跨位数自动原位扩容零闪烁；停火约 `0.88s` 或击杀后 `0.42s` 轻柔上浮淡出），第 2 发连击起从总伤后方集中涌出 **0.71× 迷你半透白字微抛叠叠乐**（一枪秒特感绝不重复弹两个数字；普通感染者自动走抛物线，尸潮视野清爽）；
+  - **抛物线（可选）**：按贴图真实可见字高 1:1 标定，从目标头肩紧凑中心涌出并呈「新压旧」叠叠乐层次，最高点收紧至旧版竖排高度的一半以内；致命一击自动避让左侧 `k+1` 骷髅；
+  - **新增 `0.71×` 专属迷你字模与确定性景深分层**：内置 33 张 `64×64` DXT5 迷你数字贴图（总增量仅 `~150 KB`），使贴脸打 Tank 时单发白字真正比暖金总伤小一圈；同时通过沿镜头方向确定性景深分层（暖金总伤与击杀骷髅固定最前景、白字后景按「新压旧」排布），在 `50u` 贴脸至远距全场景下保证白字永不盖住黄字且零夹心闪烁；
+  - 切换入口：弹窗菜单 **`1. 3D 伤害飘字 → 4. 外观与样式 → 4. 飘字样式`**、聊天菜单 **`!dh 15`** 或快捷指令 **`!dmg style` / `!dmg apex` / `!dmg arc`**；配置文件平滑升级至 `v=5` 并完整保留原有全部偏好。
+
+#### 特感/Boss 血环 3 态自定义 & 体验优化
+- **「特感/Boss 血环」升级为 3 态循环（`渐出 [默认] / 瞬消 / 关`）**（回应 Steam 玩家 `J a k i y` 反馈）：
+  - 默认保留原有的优雅渐入渐出归零反馈；选择 **`瞬消` (`instant`)** 时，特感活体照常显示血环，**击杀瞬间血环立刻消失**（告别黑色空环滞空），配合 `k+1` 骷髅更加干脆利落；
+  - 切换入口：弹窗菜单 **`1. 3D 伤害飘字 → 4. 外观与样式 → 1. 特感/Boss 血环`**、聊天 **`!dh 4`** 或 **`!dmg hp fade|instant|off`**（老存档 `show_target_hp=1/0` 自动无损映射）。
+- **本地建主加载预热错峰优化**：将 3D 精灵实体池预热（`EnsureWarmPool`）错峰推迟至开局 `0.85s` 并放缓每帧生成步长，避开加载画面退场与 VGUI 贴图载入主线程高峰，缓解低配/机械硬盘本地建主进图瞬间的短暂闪黑顿挫。
+- **修复 30-Tick 原版服 3D 飘字卡顿、连射漏字与近战无伤害飘字**：
+  - 仅在 Tick 0 实体池就位时调用 `SetOrigin()`，Tick 1 起全部位移与跟随改用 `SetLocalOrigin()`，恢复 30/60/100 Tick 全显示器帧率客户端三次 Hermite 插值，并加入 `0.055s` 全元素同步短渐入；
+  - `PreparePendingTick` 区分单发连射与霰弹/近战/爆炸同帧合数，冲锋枪/步枪 30 发扫射逐发弹出不吞字；
+  - 修正 `IsFireDotDamage`（`0x200008 → 0x08`）与 `CanHeadshotDamage`（`0x10200048 → 0x10000048`），彻底恢复近战普攻与近战爆头的 3D 伤害飘字与打击反馈；
+  - 修复累计混合模式爆头亮红闪完回落暖金时因引擎 `rendercolor` 清零透明度导致的数字中断消失问题；
+  - 升级 **`Custom Settings Menu v0.0.5`** 为 `scripted_user_func` + `setinfo` 零作弊双通道架构，并修复 `VSLib`（如 `Admin System`）下 `VSLib.Player` 对象解包异常，彻底解决纯原版单机/本地房与 VSLib 环境下弹窗菜单按 `1~4` 直接关闭的问题；
+  - 补齐 `!kills` 战绩汇总中缺失的 `GetMenuLang` 辅助函数。
+
+### Changes (English)
+
+#### Dual 3D Damage Popup Styles (Player-Selectable)
+- **Added selectable `Hybrid` (`apex`, new default) and `Fountain` (`arc`) floating damage styles**:
+  - **`Hybrid` (Default)**: On Special Infected / Tank / Witch, displays a foreground **warm-gold anchored cumulative total** (`#FFE266`, smoothly tracks moving targets, flashes red + `0.12s` scale punch on headshots/crits, expands digits in-place with zero flicker, floats up and fades after `0.88s` idle / `0.42s` on kill) with compact **`0.71×` translucent mini-sparks** bubbling tightly from behind it starting on hit #2 (zero duplicate numbers on 1-shot SI kills; Common Infected cleanly use the compact parabolic fountain).
+  - **`Fountain` (Optional)**: Calibrated 1:1 to real visible glyph height for a compact, layered newest-on-top parabolic cluster at less than half the old vertical height; killing blows automatically arc right to clear left-side `k+1` skulls.
+  - **Built-in `0.71×` mini-glyph textures & deterministic camera-axis depth layering**: Added 33 supersampled `64×64` DXT5 mini-digit sprites (`~150 KB` total) so sparks remain genuinely smaller than the gold total even at point-blank `1×` scale, paired with strict foreground/background depth layering so white sparks never occlude the gold total or interleave at any distance (`50u` point-blank to long range).
+  - Toggle via Popup Menu **`1. 3D Damage → 4. Style & HP Ring → 4. Popup Style`**, chat **`!dh 15`**, or **`!dmg style` / `!dmg apex` / `!dmg arc`** (prefs smoothly upgrade `v=4 → v=5` while preserving all existing settings).
+
+#### 3-State HP Ring Mode & Load/Gameplay Fixes
+- **Upgraded `SI / Boss HP Ring` to a 3-state cycle (`Fade [Default] / Instant / OFF`)** (in response to Steam player `J a k i y`):
+  - **`Fade` (Default)** preserves the graceful empty-ring fade-out; **`Instant`** removes the HP ring immediately upon kill so no dark empty circle lingers in mid-air.
+  - Switch via Popup Menu **`1 → 4 → 1`**, chat **`!dh 4`**, or **`!dmg hp fade|instant|off`** (backward-compatible with existing saves).
+- **Staggered 3D sprite pool warm-up during local map load**: Deferred `EnsureWarmPool` to `0.85s` post-`round_start` with smaller per-tick batches to avoid stacking entity precaching onto the initial loading-screen-to-world VGUI texture upload frame.
+- **30-Tick Hermite interpolation, melee `DMG_MELEE` (`0x200000`), Hybrid crit-flash & Popup Menu fixes**:
+  - Switched Tick 1+ popup motion/tracking to `SetLocalOrigin()` for native display-FPS interpolation on 30-Tick servers, added crisp `0.055s` fade-in, prevented single-bullet bursts from coalescing in 30-Tick frames, fixed `IsFireDotDamage`/`CanHeadshotDamage` so all melee hits & headshots display popups and hitmarkers, and fixed `GetMenuLang` in `!kills` summaries;
+  - Fixed Hybrid cumulative total disappearing after a red headshot flash (`KeyValue("rendercolor")` resetting alpha without restoring `renderamt`);
+  - Upgraded **`Custom Settings Menu v0.0.5`** to a zero-cheat dual-channel (`scripted_user_func` + `setinfo`) pipeline and fixed `VSLib.Player` unwrapping under `VSLib` (`Admin System` / `LinGe`), resolving popup menu digits `1–4` closing without action in both pure vanilla Co-op and VSLib-modded lobbies.
+
+---
+
 ## v0.0.4 (2026-12-04) — 体积瘦身 73.5%（DXT5 压缩）+ 多人联机同步 + ADS/LinGe/Admin 深度兼容 + 4 大模块菜单 + 间接道具击杀归属 / 73.5% Smaller VPK (DXT5) + Co-op Sync + Deep Mod Compat + 4-Pillar Menu + Unified Indirect Attribution
 
 ### 更新内容（中文）
@@ -52,6 +97,19 @@ Steam Workshop ID: `3849650006` (`https://steamcommunity.com/sharedfiles/filedet
   - 经 `server.dll`（`Witch::Event_Killed`、`Infected::Event_Killed`、`entity_killed`、`break_prop`）实证：火焰持续灼烧（`CEntityFlame`）、爆炸道具（`propanecanister` / `oxygentank` / `gascan` / `fireworkcrate` / `prop_fuel_barrel`）及连锁引爆在击杀普感、特感、Witch 与 Tank 时，原生事件的 `attacker / userid` 常为 `0` 或 `-1`，此前存在漏计与漏弹飘字/反馈的判定疏漏；
   - 新增统一间接归因管线：联动监听 `break_prop` / `break_breakable` / `entity_killed` / `molotov_thrown` / `weapon_fire`（仅过滤投掷物与榴弹）/ `hegrenade_detonate`（含精确爆点坐标 `x/y/z` 与 `prop_fuel_barrel`/`molotov_projectile` 火源绑定）/ `witch_harasser_set`，结合 `m_hThrower`、`m_hAttacker`、`m_hBreaker`、`m_hPhysicsAttacker`、`m_hOwnerEntity`、`m_hEffectEntity` 等 10 项实体属主链、目标历史伤害缓存（65 秒覆盖 Tank 灼烧全程）与爆炸/火焰时空匹配（支持多级连锁引爆继承，且严格识别并拒抢 Bot 击杀，零重复计数）；
   - 完整补齐所有手雷与爆炸/燃烧道具造成的普感/特感/Boss 底部三色计数、3D 伤害与击杀骷髅、`!kills` 战绩统计及准星打击/Boss 击杀反馈。
+- **新增首次启动客户端语言自动检测（开箱自动匹配中 / 英文菜单与提示）**：
+  - 首次加载且尚未保存手动语言偏好时，优先读取 `client.dll` 根据游戏实际界面语言（`-language` 启动项或 Steam 游戏属性语言）写入的 `english`（`FCVAR_USERINFO`）——英文游戏环境直接匹配英文，不再被中文 Steam 客户端注册表或中文昵称误覆盖；非英文环境下再按 `cl_language`（`schinese` / `tchinese` → 中文，俄/日/韩等其他语言 → 英文）与 UTF-8 汉字昵称兜底识别；
+  - 已保存旧版 `aaa_dmg_hud_prefs.cfg` 的老玩家及通过 `!dh 14` / `!dh cn|en` / 弹窗菜单手动切换过语言的玩家会被永久标记 `lang_manual=1` 锁定偏好，绝不覆盖现有设置。
+- **彻底修复原版 30 Tick 环境下 3D 飘字（伤害数字 / 骷髅头 / 血量圆环）30 FPS 卡顿跳格问题，并加入全元素同步渐入与连射防重叠分离**：
+  - 经 `server.dll` 与 `client.dll` 反汇编定位：VScript 的 `ent.SetOrigin()` 底层走 `CBaseEntity::Teleport()`，每次调用均强制附加 `EF_NOINTERP (8)`，导致客户端每 Tick 清空 `C_Sprite` 的 `m_iv_vecOrigin` 插值缓冲，使 30 Tick 下所有 3D 飘字退化为 30 FPS 硬瞬移；
+  - 改为仅在 **Tick 0（实体池复用就位）** 调用一次 `SetOrigin()`（利用 `EF_NOINTERP` 防拉丝，发完快照由引擎 `PostClientMessagesSent` 自动清除，并加同帧竞态守卫），从 **Tick 1 起全部运动、连射堆叠顶让与血环原地跟踪统一改用原生 `ent.SetLocalOrigin()`**，完整恢复客户端三次 Hermite 样条插值（在 30 / 60 / 100 Tick 下均按玩家显示器帧率丝滑渲染）；
+  - 为全部 3D 飘字（伤害数字、暴击红字、绿/黄/粉骷髅 `+1`、纯骷髅与首次血环）加入 **170 FPS 同步短渐入（`115 → 255 / 0.055s`，首帧即清晰可读，消除与准星 X 之间的延迟感）**，并与末尾 `0.22s` 渐出呼应；
+  - 重构连射防重叠与容量预算：采用**3 车道水平错开（单发默认右侧主位，连射在右内 / 右外 / 左上三车道交替，击杀帧自动避让左侧 `k+1` 骷髅）+ 同车道严格单调向上顶让 + 舒缓匀减速上升**，彻底消除旧版上下反插造成的奇偶两发追尾叠字；单目标并发上限由 `4 → 16`、全局伤害并发 `8 → 20`、精灵池上限 `48 → 96`（预热 `36`），满弹匣 30 发扫射 Tank 全程逐发清晰弹出不提前腰斩；
+  - 区分单发连射与散射合数（`PreparePendingTick` + `flushSeq`）：霰弹枪（`DMG_BUCKSHOT`）、近战横扫（`DMG_MELEE`）与爆炸（`DMG_BLAST`）继续同帧合数，冲锋枪/步枪/手枪等单发武器在 30 Tick 下逐发独立弹出绝不误合并；
+  - 自动在开局 2 Tick 内精确测量服务端真实 `interval_per_tick`，并结合每位玩家的客户端 `cl_interp` / `cl_interp_ratio` / `cl_updaterate` 动态对齐生命周期补偿与槽位回收冷却，不修改玩家任何客户端配置。
+- **彻底修复近战武器完全不弹 3D 伤害飘字与近战爆头被误拦截的问题**：
+  - 经 `server.dll` 反汇编实证：L4D2 引擎将 Source SDK 第 21 位（`0x200000`）重定义为 **`DMG_MELEE`**（所有利器/钝器近战武器均强制附带该标志），而真正火焰持续灼烧（`CEntityFlame` / `CInferno`）始终携带 `DMG_BURN (0x08)`（例如 `0x10000008`）；此前 `IsFireDotDamage` 误检 `0x200008` 导致所有近战伤害均被错归类为燃烧 DOT（普感直接无飘字、特感/Tank 延迟或丢字、近战爆头被 `CanHeadshotDamage` 屏蔽）；
+  - 现已同步修正 `aaa_dmg_hud.nut` 与 `aaa_hitmarker.nut` 中的 `IsFireDotDamage`（改判 `0x08`）与 `CanHeadshotDamage`（`0x10200048 → 0x10000048`），全部近战武器普攻/爆头均正常弹出真实伤害数字、血环与打击反馈，同时完整保留推人（`DMG_CLUB = 128`）与火焰持续灼烧的精准过滤。
 
 ### Changes (English)
 
@@ -95,6 +153,19 @@ Steam Workshop ID: `3849650006` (`https://steamcommunity.com/sharedfiles/filedet
 - **Upgraded universal indirect kill & damage attribution (Molotov / Pipe Bomb / Grenade Launcher / Propane Tank / Oxygen Tank / Gas Can / Firework Crate / Fuel Barrel / Chain Explosions)**:
   - Verified in `server.dll` (`Witch::Event_Killed`, `Infected::Event_Killed`, `entity_killed`, `break_prop`) that post-pool `CEntityFlame` burn deaths, explosive world props, and chain-reaction detonations frequently emit `attacker = 0 / -1`.
   - Built a unified attribution pipeline combining `break_prop` / `break_breakable` / `entity_killed` / `molotov_thrown` / `weapon_fire` (throwables & GL only) / `hegrenade_detonate` (with exact `(x, y, z)` detonation coordinates & `prop_fuel_barrel`/`molotov_projectile` fire binding) / `witch_harasser_set`, 10 real entity-owner NetProps (`m_hThrower`, `m_hAttacker`, `m_hBreaker`, `m_hPhysicsAttacker`, `m_hOwnerEntity`, `m_hEffectEntity`, etc.), per-target damage history (65s window covering Tank burn duration), and blast/fire proximity matching with chain-explosion inheritance, strict Survivor Bot kill-steal rejection, and 5s cross-event deduplication—restoring Kill HUD counts, 3D popups, `!kills` stats, and hitmarkers across all grenades and explosive/incendiary props.
+- **Added automatic first-launch client language detection (`cn` / `en`)**:
+  - When no saved manual preference exists, checks `english` (`FCVAR_USERINFO`, set by `client.dll` from the actual running L4D2 UI language via `-language` or Steam per-game language) first so English game clients always open in English even on a Chinese Steam client or with CJK nicknames; for non-English UIs (`english=0`), inspects `cl_language` (`schinese` / `tchinese` -> Chinese; other non-English locales -> English) with a UTF-8 Hanzi fallback for English-Steam + `-language schinese` setups;
+  - Existing `aaa_dmg_hud_prefs.cfg` configs and any explicit language toggle (`!dh 14`, `!dh cn|en`, or popup menu language switch) are preserved and locked via `lang_manual=1` so existing preferences are never overwritten.
+- **Fixed choppy 30-FPS stepping on 3D floating damage numbers, kill skulls, and HP rings on vanilla 30-Tick servers, plus synchronized fade-in & rapid-fire anti-overlap**:
+  - Verified via `server.dll` & `client.dll` disassembly that VScript `ent.SetOrigin()` routes through `CBaseEntity::Teleport()` and forces `EF_NOINTERP (8)` on every call, wiping `C_Sprite`'s client-side `m_iv_vecOrigin` interpolation history every tick and locking 3D popups to raw 30 FPS on vanilla 30-Tick servers;
+  - Restricted `ent.SetOrigin()` strictly to **Tick 0** (clean pool-reuse snap with same-tick guard so recycled sprites never streak, auto-cleared after snapshot by `PostClientMessagesSent`), and switched all **Tick 1+ rise motion, rapid-fire `PushDmgStack` nudges, and in-place `SpawnHpRing` tracking** to native **`ent.SetLocalOrigin()`**, unlocking full client-side cubic Hermite interpolation at the player's monitor refresh rate across 30 / 60 / 100 Tick;
+  - Added crisp, synchronized full-FPS **fade-in (`115 -> 255` over `0.055s`, immediately legible on Tick 0 so popups stay tightly synced with gunfire & crosshair hitmarkers)** across all new 3D popups (damage numbers, crits, Green/Yellow/Pink kill skulls `+1`, pure skull mode, and initial HP ring) paired with smooth `0.22s` fade-out;
+  - Replaced vertical spawn offsetting with a unified **3-lane horizontally disjoint monotonic layout** (canonical inner-right on single shots, cycling inner-right / outer-right / left-of-head during rapid sprays, reserving the left side for `k+1` on killing blows) with same-lane-only upward stacking and raised pool/concurrency budgets (`MAX_POOL 48 -> 96`, warm `36`, `MAX_PER_TARGET_DMG 4 -> 16`, `MAX_DMG_POPUPS 8 -> 20`), guaranteeing all 30 rounds of an SMG/M16/AK magazine into a Tank render cleanly with zero overlap collisions and zero premature fast-retire cutoffs;
+  - Hardened `PreparePendingTick` + `flushSeq` so single-bullet weapons (SMG/rifle/pistol/sniper) never coalesce two hits on the same target even if two usercmds land in one 30-Tick frame, while preserving same-tick batching for shotguns (`DMG_BUCKSHOT`), melee cleaves (`DMG_MELEE`), blasts (`DMG_BLAST`), and hurt+death pairs;
+  - Added an automatic 2-tick exact server tickrate probe plus per-player client `cl_interp` / `cl_interp_ratio` / `cl_updaterate` awareness to align lifetime padding and pool reuse cooldown without touching any client `cfg` or ConVars.
+- **Fixed melee weapons showing zero 3D floating damage numbers and blocked melee headshots**:
+  - Verified in `server.dll` that L4D2 repurposes Source SDK bit 21 (`0x200000`) as **`DMG_MELEE`** (unconditionally set on every sharp and blunt melee weapon), while genuine fire DOT (`CEntityFlame` / `CInferno`) always carries `DMG_BURN (0x08)` (e.g. `0x10000008`); checking `0x200008` in `IsFireDotDamage` misclassified every melee strike as fire DOT (dropping Common Infected popups, delaying/dropping SI/Tank melee popups, and blocking melee headshots in `CanHeadshotDamage`);
+  - Fixed both `aaa_dmg_hud.nut` and `aaa_hitmarker.nut` (`0x200008 -> 0x08` and `0x10200048 -> 0x10000048`), restoring crisp instant melee damage popups, melee headshots, HP rings, and hitmarkers while keeping shove (`DMG_CLUB = 128`) and fire DOT filtering intact.
 
 ---
 

@@ -36,7 +36,7 @@ from workshop_pack import (  # noqa: E402
 )
 
 OUT_VPK_NAME_PREFIX = "Damage_Kill_HUD_Hitmarker_Workshop"
-RELEASE_VERSION_NUM = "0.0.4"
+RELEASE_VERSION_NUM = "0.0.5"
 RELEASE_VERSION_TAG = f"v{RELEASE_VERSION_NUM}"
 OUT_VPK_NAME = f"{OUT_VPK_NAME_PREFIX}_{RELEASE_VERSION_TAG}.vpk"
 YOUTUBE_URL = "https://youtu.be/IZUYw4plrf8"
