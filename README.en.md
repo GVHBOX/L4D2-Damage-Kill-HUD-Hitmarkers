@@ -24,7 +24,7 @@ Bring modern 120Hz FPS combat feedback straight into **Left 4 Dead 2**—subscri
 
 - **Crisp 3D Damage Popups & Boss HP Rings**
   - White normal damage, red headshots, and display-FPS smooth world-space popups (native client Hermite interpolation on both vanilla 30-Tick and 100-Tick servers); kills bounce a color-coded skull combo (Green = Common, Yellow = Special Infected, Pink = Tank / Witch).
-  - Supports **Dual 3D Popup Styles** (**`Hybrid`** default: warm-gold anchored cumulative total on SI/Boss + compact `0.71×` mini-sparks bubbling behind, with compact fountain on Commons; or **`Fountain`** 1:1 layered arc), **3D Content Modes** (`Dmg+Skulls` / `Kill +1` / `Skulls Only`), and independent **Common vs SI/Boss target filters**; turning OFF 3D Damage keeps the Bottom Kill HUD and `!kills` counting in real time.
+  - Supports **Dual 3D Popup Styles** (**`Hybrid`** default: warm-gold anchored cumulative total on SI/Boss + compact `0.68×` mini-sparks bubbling behind, with compact fountain on Commons; or **`Fountain`** 1:1 layered arc), **3D Content Modes** (`Dmg+Skulls` / `Damage Only` / `Kill +1` / `Skulls Only`), independent **Common vs SI/Boss target filters**, **3-Tier Close-Range Anti-Occlusion** (down to `0.48×` ultra-mini glyphs/skull at melee range), **4-Tier Opacity Control** (`Auto (Fade Near)` / `100%` / `75%` / `50%`), and **3-Tier Popup Speed** (`Normal / Fast / Slow`); turning OFF 3D Damage keeps the Bottom Kill HUD and `!kills` counting in real time.
   - Special Infected, Tanks, and Witches display a 360° circular HP ring with 3 modes (**`Fade [Default]` / `Instant` / `OFF`**); choose from 3 outline styles (Light / Bold / None) and 3 text sizes.
 - **Persistent Triple-Skull Kill Counter You Can Place Anywhere**
   - Tracks Common, Special, and Boss kills across the entire campaign with snappy 120Hz bounce animations and **full local co-op squad sync**.
@@ -35,7 +35,7 @@ Bring modern 120Hz FPS combat feedback straight into **Left 4 Dead 2**—subscri
   - White X on body/burn hits, red X on headshots, and gold double-X on SI/Boss kills—rendered cleanly at 120Hz around your crosshair with strict per-player isolation in local co-op.
   - Includes 10 lossless-mastered hitmarker sounds preserving 100% original drum timbre **without lowering vanilla weapon volume**, plus 5-tier `0%(OFF) / 25% / 50%(default) / 75% / 100%` independent volume controls with live preview for both Hitmarker and Menu UI SFX.
 - **In-Game Settings Menu That Remembers Everything**
-  - Type `!dh` (or `!dmghud`) in chat for a crisp **6-line color-coded sidebar reference**—toggle any item directly with `!dh 1`–`15` or short aliases (`!dh skull`, `!dh reset`); every preference saves automatically across restarts and new campaigns.
+  - Type `!dh` (or `!dmghud`) in chat for a crisp **6-line color-coded sidebar reference**—toggle any item directly with `!dh 1`–`17` or short aliases (`!dh skull`, `!dh alpha`, `!dh speed`, `!dh reset`); every preference saves automatically across restarts and new campaigns.
   - With the optional **`Custom Settings Menu`** addon (powered by a zero-cheat `scripted_user_func` + `setinfo` dual-channel pipeline working in both pure vanilla `sv_cheats 0` Co-op and `VSLib` lobbies), navigate **4 intuitive feature modules** (`3D Damage` / `Bottom Kill HUD` / `Hitmarker & SFX` / `System / Language`) using only keys **`1–5`** with crisp white `[● ON]` vs grey `[○ OFF]` state badges—no keybind tweaks needed.
 
 ---
@@ -46,7 +46,7 @@ Bring modern 120Hz FPS combat feedback straight into **Left 4 Dead 2**—subscri
 | :--- | :--- |
 | **HUD Compatibility (Zero Conflict + Smart Auto-Yield)** | Does **not** override `scripts/hudlayout.res`. All 3 hitmarker tiers live on native **`Elem11Im` (`HUD_SCORE_1`)** inside `resource/ui/hud/hudscriptedmode.res`, leaving **`Slot 0` (`Elem00`) 100% untouched vanilla** (safe for single-box speedometers/timers)—**zero conflict** with **B4BHUD 2.0**, **CSGO HUD**, custom HUDs, and `itempickup.res` crosshairs. Includes a generic `HUDPlace` recorder proxy + Smart Auto-Yield (with persistent `hud_force` override) for conflicting external ScriptedMode HUDs while keeping 3D Damage, HP rings, and Hitmarkers active. |
 | **VScript Framework Compatibility** | Loads strictly via `director_base_addon.nut` (no `scriptedmode_addon.nut`) with native hook registration for `HooksHub` (Left 4 Lib) → `L4D2Lxc_HOOKS` (ADS) → `VSLib` (LinGe / Admin System) plus self-healing chain fallback—coexists cleanly with **Aim Down Sight (`3576501343`)**, **LinGe Base / All-in-One**, and **Admin System (`214630948`)**. |
-| **Audio & Package Footprint** | Does **not** override `scripts/soundmixers.txt` (Hitmarker SFX use vanilla `LOUD`; UI clicks use dry `ui/`, zero audio conflict). All 140 VTFs (including 33 `0.71×` mini-glyphs) use custom Alpha²-weighted dual-mode **BC3/DXT5** compression—keeping the main VPK at **`~10.63 MB`** (`10.14 MiB`) with 75% less VRAM and zero frames dropped. |
+| **Audio & Package Footprint** | Does **not** override `scripts/soundmixers.txt` (Hitmarker SFX use vanilla `LOUD`; UI clicks use dry `ui/`, zero audio conflict). All 185 VTFs (including `0.68×` mini and `0.48×` `32×32` ultra-mini glyph & skull sprites) use custom Alpha²-weighted dual-mode **BC3/DXT5** compression—keeping the main VPK at **`~10.72 MB`** (`10.22 MiB`) with 75% less VRAM and zero frames dropped. |
 | **Popup Menu Compatibility** | The main pack does **not** include `scripts/clientmenu.txt` (**zero conflict** with **Admin Menu / Admin Menu 2.0**). The popup UI is separated into `Custom_Settings_Menu` (Workshop ID `3849992101`), which only extends `scripts/clientmenu.txt` (preserving stock vote menus), works in both pure vanilla `sv_cheats 0` and `Admin System` (`VSLib`), and conflicts only with other `clientmenu.txt` addons. |
 | **Singleplayer / Local / Dedicated Servers** | Pure Steam Workshop **VScript (Squirrel 2.2)** implementation: works in **Singleplayer** and **Local Server (Listen Host)** only (**all co-op teammates must subscribe**). Due to L4D2 engine rules, it **cannot run on official Valve servers or unmodded third-party dedicated servers** (see the Porting Guide below for Skeeto / SourceMod). |
 | **Zero-Audio-DSP Fractional Sync & Cutscene Guard** | Encodes SI/Boss counts in the fractional part of `dsp_player` (`0.XXXYYY`) so `engine.dll` audio always reads `GetInt() == 0` (zero echo/muffling) while preserving genuine underwater/explosion DSP; auto-hides during intro cameras and preserves counts on finale escape. |
@@ -64,8 +64,8 @@ python build_all.py
 ```
 
 Outputs are generated under `dist/` (with unpacked mirrors under `staging/`):
-- `dist/Damage_Kill_HUD_Hitmarker_Workshop_v0.0.5.vpk` — Main 2-in-1 Workshop addon (`~10.6 MB`)
-- `dist/Custom_Settings_Menu_v0.0.5.vpk` — Optional native `1–5` key popup menu addon (`Custom Settings Menu`)
+- `dist/Damage_Kill_HUD_Hitmarker_Workshop_v0.0.6.vpk` — Main 2-in-1 Workshop addon (`~10.72 MB`)
+- `dist/Custom_Settings_Menu_v0.0.6.vpk` — Optional native `1–5` key popup menu addon (`Custom Settings Menu`)
 
 ---
 

@@ -4,6 +4,44 @@ Steam Workshop ID: `3849650006` (`https://steamcommunity.com/sharedfiles/filedet
 
 ---
 
+## v0.0.6 (2026-12-06) — 3D「仅伤害」模式 + 近身 3 档防挡视野 + 4 档不透明度 + 3 档飘字速度自定义 / Damage-Only 3D Mode + 3-Tier Close-Range Anti-Occlusion + 4-Tier Opacity + 3-Tier Popup Speed
+
+### 更新内容（中文）
+- **新增 3D 显示内容第 4 档「仅伤害 (`dmg`)」**（回应 Steam 玩家 `夏目目` 反馈）：
+  - `!dh 2` 与弹窗菜单 **`1. 3D 伤害飘字 → 2. 显示内容`** 升级为 4 态循环：**`伤害+骷髅 [默认] → 仅伤害 → 仅击杀+1 → 纯骷髅`**；
+  - 选中 **`仅伤害`** 时仅显示 3D 伤害数字（支持累计混合与抛物线双样式），**完全隐藏头顶 3D 击杀骷髅 `+1`**；底部三色击杀计数栏、`!kills` 战绩、特感血环与准星打击反馈照常生效；
+  - 新增快捷指令：`!dmg mode dmg` / `!dmg dmg` / `!dmg noskull` / `!dh dmgonly`；同步更新 **`Custom Settings Menu v0.0.6`**（所有老存档自动兼容）。
+- **新增近身贴脸 3 档自动防挡视野优化**（回应 B 站玩家 `圆酥酥、` 反馈）：
+  - **取消近距往镜头前拉**：贴脸（`< 110u`）不再把飘字向玩家眼球前移 `16u~22u`（`$ignorez 1` 已天然防穿模），直接消除近战距离的 1.5× 透视放大；
+  - **新增 `32×32` 超迷你字模与矢量骷髅（`~0.48×` 世界高度，39 张仅 `~58 KB`）**，形成 3 档距离自适应：`>= 165u` 保持原版 `1.0×`；`115u~165u` 自动切 `0.68×` 迷你档；`< 115u` 近战/贴脸喷子自动切 **`0.48×` 超迷你档**并禁用爆头/击杀双倍弹大；
+  - 修复累计混合模式贴脸暴击红闪回落暖金时的 `renderamt` 恢复逻辑（恒定保持 `255`），杜绝与 `m_nBrightness` 叠乘导致的双重变暗。
+- **新增 3D 飘字不透明度 4 档自定义（`dmg_alpha`）**：
+  - 支持 4 档自由切换并持久化保存：**`自动(近淡)` [默认]**（`>= 155u` 100% 满不透明，贴脸 `< 155u` 渐进柔化至 `~62%`）、**`100%`（全程不透明）**、**`75%`（轻度半透）**、**`50%`（清爽半透）**；
+  - 聊天菜单入口：**`!dh 16`**（支持 `!dh alpha` / `!dh opacity`）及直达指令 **`!dmg alpha auto|100|75|50`**；
+  - 弹窗菜单 **`Custom Settings Menu v0.0.6`** 将原 `1 → 4` 拆分为两页（均严格保持 `1–5` 键与 `5 = << 返回`）：**`1. 3D 伤害飘字 → 4. 外观与样式 → 4. 样式 · 透明 · 速度 → 2. 不透明度`**。
+- **新增 3D 飘字速度 3 档自定义（`dmg_speed`）**：
+  - 支持 **`标准`（`1.0×`，默认） / `快`（`1.35×`） / `慢`（`0.72×`）** 三档自由切换并永久保存；按物理时间倍率同步缩放抛物线初速（`×s`）、重力（`×s²`）、滞空/淡出时长及累计总伤停留窗口，快/慢档抛物线弧高与落点形状保持 100% 一致不变形；
+  - 入口：聊天菜单 **`!dh 17`**（支持 `!dh speed`）、快捷指令 **`!dmg speed normal|fast|slow`**（`!dmg fast` / `!dmg slow`），以及弹窗菜单 **`1 → 4 → 4 → 3. 飘字速度`**。
+
+### Changes (English)
+- **Added 4th 3D Content Mode: `Damage Only` (`dmg`)** (in response to Steam player `夏目目`):
+  - `!dh 2` and Popup Menu **`1. 3D Damage → 2. Content`** now cycle 4 states: **`Dmg+Skulls [Default] → Damage Only → Kill +1 → Skulls Only`**;
+  - **`Damage Only`** shows floating 3D damage numbers (both Hybrid and Fountain styles) while **suppressing floating 3D kill skulls (`k+1`)**—Bottom Kill HUD, `!kills`, HP rings, and hitmarkers remain unaffected;
+  - Added chat aliases `!dmg mode dmg` / `!dmg dmg` / `!dmg noskull` / `!dh dmgonly` and shipped matching **`Custom Settings Menu v0.0.6`** (100% backward-compatible with existing saves).
+- **Added 3-Tier Close-Range Anti-Occlusion** (in response to Bilibili player `圆酥酥、`):
+  - **Removed point-blank camera pull-in**: under `110u`, sprites no longer shift `16–22u` toward the camera (`$ignorez 1` already prevents clipping), eliminating 1.5× melee perspective blow-up;
+  - **Added 39 supersampled `32×32` (`~0.48×` world height, `~58 KB` total) ultra-mini glyph & vector skull sprites**: `>= 165u` stays full `1.0×`, `115–165u` steps down to `0.68×` mini, and `< 115u` melee/point-blank switches to **`0.48×` ultra-mini** with double-size scale punch suppressed;
+  - Preserved exact `renderamt=255` on Hybrid crit-to-gold color revert to prevent double-dimming with `m_nBrightness`.
+- **Added 4-Tier 3D Popup Opacity Customization (`dmg_alpha`)**:
+  - Choose and persist 4 opacity modes: **`Auto (Fade Near)` [Default]** (`100%` at `>= 155u`, smoothly fading down to `~62%` at `<= 55u`), **`100%` (Full)**, **`75%`**, or **`50%`**;
+  - Chat entry: **`!dh 16`** (`!dh alpha` / `!dh opacity`) and direct commands **`!dmg alpha auto|100|75|50`**;
+  - **`Custom Settings Menu v0.0.6`** splits `1 → 4` into two tidy `1–5` key pages: **`1. 3D Damage → 4. Style & HP Ring → 4. Style · Opacity · Speed → 2. Opacity`**.
+- **Added 3-Tier 3D Popup Speed Customization (`dmg_speed`)**:
+  - Choose and persist **`Normal` (`1.0×`, Default) / `Fast` (`1.35×`) / `Slow` (`0.72×`)**; scales parabolic velocity (`×s`), gravity (`×s²`), lifetime/fade durations, and Hybrid cumulative hold windows in lockstep so arc apex and trajectory geometry stay 100% invariant across all speeds;
+  - Entry points: chat **`!dh 17`** (`!dh speed`), direct commands **`!dmg speed normal|fast|slow`** (`!dmg fast` / `!dmg slow`), and Popup Menu **`1 → 4 → 4 → 3. Popup Speed`**.
+
+---
+
 ## v0.0.5 (2026-12-05) — 3D 飘字双样式（默认累计混合 + 1:1 紧凑抛物线）+ 0.71× 迷你字模 + 血环击杀瞬消选项 + 30-Tick 丝滑插值与近战修复 / Dual 3D Popup Styles (Hybrid Default + 1:1 Compact Fountain) + 0.71× Mini Glyphs + Instant-Clear HP Ring Option + 30-Tick Hermite Fix & Melee Fix
 
 ### 更新内容（中文）

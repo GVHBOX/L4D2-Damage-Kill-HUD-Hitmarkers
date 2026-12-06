@@ -1,30 +1,76 @@
-# Optional Popup Menu Addon — Steam 创意工坊说明
+# Custom Settings Menu — Steam 创意工坊说明（v0.0.6）
 
-发布产物：`dist/Damage_Kill_HUD_Popup_Menu_Optional_v0.0.2.vpk`（仅含 `scripts/clientmenu.txt`，完整保留原版投票菜单）
+- **Steam Workshop ID**：`3849992101`
+- **发布产物**：`dist/Custom_Settings_Menu_v0.0.6.vpk`（仅含 `scripts/clientmenu.txt`，完整保留原版投票菜单）
 
-**建议标题：**
-`3D Damage & Hitmarkers - Optional Popup Menu | 可选原生弹窗设置菜单`
+---
+
+## 中文简介（Steam BBCode）
 
 ```bbcode
-[h1]3D 伤害飘字 & 打击反馈 · 可选原生弹窗设置菜单 | Optional Popup Menu[/h1]
-
-本扩展包为主包 [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3849650006]3D Damage, Kills & Hitmarkers (ID: 3849650006)[/url] 的 [b]可选配套组件[/b]（需配合主包 v0.0.2 及以上使用）。
-
+[h1]🎯 当前版本 · v0.0.6[/h1]
 [hr][/hr]
-[h1]中文说明[/h1]
+[h2]⚙️ 使用说明[/h2]
+本包为 [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3849650006][b]3D Damage, Kills & Hitmarkers[/b][/url] 的[b]纯可选弹窗扩展[/b]（非必装，需配合[b]主包 v0.0.6[/b] 使用）。
+按 [b]Y[/b] 输入 [b]!dh[/b] 或 [b]!dmghud[/b] 呼出左侧原生弹窗菜单，全程仅用数字键 [b]1–5[/b] 点选（[b]5[/b] 键固定返回/关闭），支持中/英文切换与自动永久保存：
+[code]
+1. 3D 伤害飘字     开关 / 显示内容（含「仅伤害」） / 生效目标 / 外观与样式
+   └─ 1 → 4 → 4    样式 · 透明 · 速度（累计混合/抛物线 · 4档不透明度 · 3档速度）
+2. 底部击杀计数栏  开关 / 预设位置 / 屏幕缩放 / ↑↓←→ 像素微调
+3. 准星打击与音效  打击 X 开关 / 打击音效 5 档音量 / 燃烧瓶火烧反馈
+4. 通用设置        菜单按键音 5 档音量 / 中英语言切换 / 战绩清零 / 恢复默认
+[/code]
+
+[h2]⚠️ 不兼容说明[/h2]
+[quote][list]
+[*]❌ 与 [b]Admin Menu / Admin Menu 2.0[/b] 及其他修改 [b]scripts/clientmenu.txt[/b] 的弹窗菜单 Mod [b]硬冲突[/b]（引擎仅加载其中一份）。装了此类菜单的玩家请勿订阅本包，只订主包并用 [b]!dh[/b] 聊天指令即可完整设置。
+[*]❌ 部分会覆写全局脚本钩子的 Bot AI 整合包（如 Advanced Bot AI）可能导致菜单无响应。
+[*]❌ 仅限[b]单人模式[/b]与[b]本地服务器房主[/b]（不支持 Valve 官方服务器及绝大多数第三方服）；请保持本包与主包同为 [b]v0.0.6[/b]。
+[/list][/quote]
+
+[h2]✅ 已实测兼容[/h2]
 [list]
-[*][b]首页分类导航 + 一键切语言 + 实时状态[/b]：按 [b]Y[/b] 输入 [b]!dmghud[/b]（或简写 [b]!dh[/b]），屏幕左侧自动弹出 L4D2 原生菜单。首页直接呈现「功能开关 / 外观 / 清零本局击杀计数 / 语言切换（中文 ↔ English）」，国内外玩家第一眼就能切换语言；「核心开关」集中收纳 3D 飘字、底部计数栏、准星打击反馈 X 与打击反馈音效（实时显示 [b][开][/b] / [b][关][/b]，开启音效时立刻试播命中音），并支持底部计数栏 [b]↑↓←→ 像素级位置微调（2/4/6/8/10/20px 可选幅度）[/b]与各分组一键恢复默认，所有设置自动永久保存，重启游戏或另开新局不重置。
-[*][b]全页仅用 1~5 键 + 分割线固定 5 键返回/关闭 + 按键触感音效（免改键位）[/b]：因为求生之路 2 默认键位菜单只绑定 1~5 号武器栏，本弹窗每一页都只用 [b]1~5[/b] 键操作，并用横线将功能选项与底部 [b]5[/b] 键隔开——所有子页 [b]5[/b] 键永远固定 [b]<< 返回[/b]、首页 [b]5[/b] 键为 [b]关闭[/b]，肌肉记忆完全统一、不依赖 6~0 键；每次翻页、开关、微调、重置与关闭均配有程序合成的轻触音效反馈，所有玩家开箱即用。
-[*][b]可选一键绑键[/b]：可在控制台绑定快捷键，例如 [b]bind k "scripted_user_func dh,open"[/b]。
-[*][b]为什么拆成独立可选包？[/b] 本包只包含 [b]scripts/clientmenu.txt[/b]，与 B4BHUD 2.0、CSGO HUD 等所有 HUD 均 [b]0 冲突[/b]；但会与「管理员菜单（Admin Menu）」等同样修改 clientmenu.txt 的 Mod 冲突。装了管理员菜单的玩家只订主包即可，同样可用聊天版 !dmghud / !dh。
+[*]纯原版单机 / 本地联机（零作弊 [b]sv_cheats 0[/b] 稳定点选，不依赖第三方框架）
+[*]Admin System [VScript]、Aim Down Sight Addon [VScript]、LinGe 基础库/整合版
+[*]B4BHUD 2.0 / CSGO HUD 等所有第三方 HUD（不碰 [b]hudlayout.res[/b]）
 [/list]
 
+[h2]🔗 相关链接[/h2]
+[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3849650006][b]📦 ▸ 主包页面[/b][/url]　　[url=https://github.com/GVHBOX/L4D2-Damage-Kill-HUD-Hitmarkers][b]🐙 ▸ GitHub (MIT)[/b][/url]
+```
+
+---
+
+## English Description (Steam BBCode)
+
+```bbcode
+[h1]🎯 Current Version · v0.0.6[/h1]
 [hr][/hr]
-[h1]English[/h1]
+[h2]⚙️ How to Use[/h2]
+This is a [b]100% optional companion popup menu[/b] for [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3849650006][b]3D Damage, Kills & Hitmarkers[/b][/url] (not required; requires [b]Main Pack v0.0.6[/b]).
+Press [b]Y[/b] and type [b]!dh[/b] or [b]!dmghud[/b] to open the native left-side popup menu. Every page uses only keys [b]1–5[/b] (key [b]5[/b] is always Back / Close), with instant EN/CN switching and permanent auto-save:
+[code]
+1. 3D Damage       Toggle / Content (incl. Damage Only) / Targets / Style & HP Ring
+   └─ 1 → 4 → 4    Style, Opacity & Speed (Hybrid/Fountain · 4 Opacity · 3 Speed)
+2. Bottom Kill HUD Toggle / Preset Anchor / Scale / ↑↓←→ Pixel Nudge
+3. Hitmarker & SFX Hitmarker X / 5-Tier Hitmarker Volume / Fire DOT Feedback
+4. System / Lang   5-Tier Menu UI Volume / EN↔CN Language / Reset Stats & Defaults
+[/code]
+
+[h2]⚠️ Compatibility Notes[/h2]
+[quote][list]
+[*]❌ [b]Hard conflict[/b] with [b]Admin Menu / Admin Menu 2.0[/b] and any other addon modifying [b]scripts/clientmenu.txt[/b] (the engine only loads one). If you use Admin Menu, do not subscribe to this addon—subscribe to the Main Pack only and use [b]!dh[/b] chat commands for full settings.
+[*]❌ Certain Bot AI packs that forcibly overwrite global VScript hooks (e.g., Advanced Bot AI) may prevent the menu from responding.
+[*]❌ [b]Singleplayer[/b] and [b]Local Server host[/b] only (not supported on official Valve servers or most dedicated servers); keep both this addon and the Main Pack on [b]v0.0.6[/b].
+[/list][/quote]
+
+[h2]✅ Tested & Compatible[/h2]
 [list]
-[*][b]Page 1 Category Hub + Instant Language Toggle + Live Status[/b]: Press [b]Y[/b] and type [b]!dmghud[/b] (or short alias [b]!dh[/b]) to open the native left-side popup. Page 1 puts Toggles, Appearance, Reset Match Stats, and [b]Language / 语言 (English ↔ 中文)[/b] right up front; Core Toggles groups 3D Damage, Bottom Kill HUD, Hitmarker X, and Hitmarker SFX together with live [b][ON][/b] / [b][OFF][/b] badges (toggling SFX ON previews a hit sound immediately), plus per-category Reset Default and directional [b]↑↓←→ HUD pixel fine-tuning at 2/4/6/8/10/20px steps[/b]—all auto-saved permanently across restarts and new campaigns.
-[*][b]Keys 1–5 Only + Fixed Key-5 Back/Close Divider + Tactile Button SFX (Zero Config Tweaks)[/b]: Every menu page uses only weapon slot keys [b]1–5[/b] with a clean visual divider above key [b]5[/b]—key [b]5[/b] is always [b]<< Back[/b] on every subpage and [b]Close[/b] on Page 1 for effortless muscle memory without needing keys 6–0—paired with crisp procedural UI audio feedback on every tap.
-[*][b]Optional Hotkey[/b]: Bind any key in console, e.g. [b]bind k "scripted_user_func dh,open"[/b].
-[*][b]Why Separate & Optional?[/b] Contains only [b]scripts/clientmenu.txt[/b] (preserving Valve's stock vote menus). [b]Zero conflict with B4BHUD 2.0, CSGO HUD, or any HUD mod[/b]—only conflicts with other clientmenu.txt mods such as Admin Menu.
+[*]Pure vanilla Singleplayer / Local Co-op (works reliably with [b]sv_cheats 0[/b], no external framework required)
+[*]Admin System [VScript], Aim Down Sight Addon [VScript], and LinGe Base / All-in-One
+[*]All third-party HUDs such as B4BHUD 2.0 / CSGO HUD (does not touch [b]hudlayout.res[/b])
 [/list]
+
+[h2]🔗 Links[/h2]
+[url=https://steamcommunity.com/sharedfiles/filedetails/?id=3849650006][b]📦 ▸ Main Pack Page[/b][/url]　　[url=https://github.com/GVHBOX/L4D2-Damage-Kill-HUD-Hitmarkers][b]🐙 ▸ GitHub (MIT)[/b][/url]
 ```

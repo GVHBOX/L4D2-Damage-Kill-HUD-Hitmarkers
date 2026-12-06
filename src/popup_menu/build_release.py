@@ -35,7 +35,7 @@ sys.path.insert(0, str(SRC_ROOT / "shared"))
 from workshop_pack import build_workshop_vpk  # noqa: E402
 
 VANILLA_CLIENTMENU = RELEASE_DIR / "assets" / "clientmenu_vanilla.txt"
-RELEASE_VERSION_NUM = "0.0.5"
+RELEASE_VERSION_NUM = "0.0.6"
 RELEASE_VERSION_TAG = f"v{RELEASE_VERSION_NUM}"
 OUT_VPK_NAME = f"Custom_Settings_Menu_{RELEASE_VERSION_TAG}.vpk"
 MAIN_PACK_URL = "https://steamcommunity.com/sharedfiles/filedetails/?id=3849650006"
@@ -141,11 +141,11 @@ def generate_dmghud_clientmenu_blocks() -> str:
                         ],
                     ))
 
-        # 1. Module 1: 3D Damage & Skulls (2 enabled x 3 content x 4 targets = 24 states)
+        # 1. Module 1: 3D Damage & Skulls (2 enabled x 4 content x 4 targets = 32 states)
         popup_modes = (
-            [("a", "伤害+骷髅"), ("k", "仅击杀+1"), ("s", "纯骷髅")]
+            [("a", "伤害+骷髅"), ("d", "仅伤害"), ("k", "仅击杀+1"), ("s", "纯骷髅")]
             if is_cn else
-            [("a", "Dmg+Skulls"), ("k", "Kill +1"), ("s", "Skulls Only")]
+            [("a", "Dmg+Skulls"), ("d", "Damage Only"), ("k", "Kill +1"), ("s", "Skulls Only")]
         )
 
         def _tgt_lbl(c: int, s: int) -> str:
@@ -183,12 +183,7 @@ def generate_dmghud_clientmenu_blocks() -> str:
                             ],
                         ))
 
-        # 1->4. Module 1 Subpage: Style & HP Ring (2 anim x 3 ring x 3 outlines x 3 sizes = 54 states)
-        anim_styles = (
-            [("apex", "累计混合"), ("arc", "抛物线")]
-            if is_cn else
-            [("apex", "Hybrid"), ("arc", "Fountain")]
-        )
+        # 1->4. Module 1 Subpage 1: Style & HP Ring (3 ring x 3 outlines x 3 sizes = 27 states)
         ring_modes = (
             [(1, "● 渐出", "on"), (2, "● 瞬消", "on"), (0, "○ 关", "off")]
             if is_cn else
@@ -204,31 +199,71 @@ def generate_dmghud_clientmenu_blocks() -> str:
             if is_cn else
             [("s", "Small"), ("m", "Medium"), ("l", "Large")]
         )
+        for r, r_lbl, r_sty in ring_modes:
+            for o_key, o_lbl in outlines:
+                for s_key, s_lbl in sizes:
+                    blocks.append(_fmt_menu_block(
+                        f"DmgHudDmgSt_{tag}_{r}_{o_key}_{s_key}",
+                        "3D 飘字外观与样式" if is_cn else "3D Style & HP Ring",
+                        [
+                            ("1", f"scripted_user_func dh,3,dmg_style,{lang}",
+                             f"特感/Boss 血环: [{r_lbl}]" if is_cn else f"SI / Boss HP Ring: [{r_lbl}]",
+                             r_sty),
+                            ("2", f"scripted_user_func dh,5,dmg_style,{lang}",
+                             f"描边风格: [{o_lbl}]" if is_cn else f"Outline: [{o_lbl}]",
+                             "hi"),
+                            ("3", f"scripted_user_func dh,6,dmg_style,{lang}",
+                             f"飘字字号: [{s_lbl}]" if is_cn else f"Text Size: [{s_lbl}]",
+                             "hi"),
+                            ("4", f"scripted_user_func dh,page,dmg_style2,{lang}",
+                             "样式 · 透明 · 速度  >" if is_cn else "Style · Opacity · Speed  >",
+                             "hi"),
+                            ("5", f"scripted_user_func dh,page,dmg,{lang}",
+                             "<< 返回" if is_cn else "<< Back",
+                             "dim"),
+                        ],
+                    ))
+
+        # 1->4->4. Module 1 Subpage 2: Popup Style, Opacity & Speed (2 anim x 4 alpha x 3 speed = 24 states)
+        anim_styles = (
+            [("apex", "累计混合"), ("arc", "抛物线")]
+            if is_cn else
+            [("apex", "Hybrid"), ("arc", "Fountain")]
+        )
+        alpha_modes = (
+            [("auto", "自动(近淡)"), ("100", "100%"), ("75", "75%"), ("50", "50%")]
+            if is_cn else
+            [("auto", "Auto (Close)"), ("100", "100%"), ("75", "75%"), ("50", "50%")]
+        )
+        speed_modes = (
+            [("normal", "标准"), ("fast", "快"), ("slow", "慢")]
+            if is_cn else
+            [("normal", "Normal"), ("fast", "Fast"), ("slow", "Slow")]
+        )
         for a_key, a_lbl in anim_styles:
-            for r, r_lbl, r_sty in ring_modes:
-                for o_key, o_lbl in outlines:
-                    for s_key, s_lbl in sizes:
-                        blocks.append(_fmt_menu_block(
-                            f"DmgHudDmgSt_{tag}_{a_key}_{r}_{o_key}_{s_key}",
-                            "3D 飘字外观与样式" if is_cn else "3D Style & HP Ring",
-                            [
-                                ("1", f"scripted_user_func dh,3,dmg_style,{lang}",
-                                 f"特感/Boss 血环: [{r_lbl}]" if is_cn else f"SI / Boss HP Ring: [{r_lbl}]",
-                                 r_sty),
-                                ("2", f"scripted_user_func dh,5,dmg_style,{lang}",
-                                 f"描边风格: [{o_lbl}]" if is_cn else f"Outline: [{o_lbl}]",
-                                 "hi"),
-                                ("3", f"scripted_user_func dh,6,dmg_style,{lang}",
-                                 f"飘字字号: [{s_lbl}]" if is_cn else f"Text Size: [{s_lbl}]",
-                                 "hi"),
-                                ("4", f"scripted_user_func dh,dmg_anim,dmg_style,{lang}",
-                                 f"飘字样式: [{a_lbl}]" if is_cn else f"Popup Style: [{a_lbl}]",
-                                 "hi"),
-                                ("5", f"scripted_user_func dh,page,dmg,{lang}",
-                                 "<< 返回" if is_cn else "<< Back",
-                                 "dim"),
-                            ],
-                        ))
+            for al_key, al_lbl in alpha_modes:
+                for sp_key, sp_lbl in speed_modes:
+                    blocks.append(_fmt_menu_block(
+                        f"DmgHudDmgSt2_{tag}_{a_key}_{al_key}_{sp_key}",
+                        "样式 · 透明 · 速度" if is_cn else "Style, Opacity & Speed",
+                        [
+                            ("1", f"scripted_user_func dh,dmg_anim,dmg_style2,{lang}",
+                             f"飘字样式: [{a_lbl}]" if is_cn else f"Popup Style: [{a_lbl}]",
+                             "hi"),
+                            ("2", f"scripted_user_func dh,dmg_alpha,dmg_style2,{lang}",
+                             f"不透明度: [{al_lbl}]" if is_cn else f"Opacity: [{al_lbl}]",
+                             "hi"),
+                            ("3", f"scripted_user_func dh,dmg_speed,dmg_style2,{lang}",
+                             f"飘字速度: [{sp_lbl}]" if is_cn else f"Popup Speed: [{sp_lbl}]",
+                             "hi"),
+                            ("4", f"scripted_user_func dh,dmg_default,dmg_style2,{lang}",
+                             "恢复 3D 飘字默认" if is_cn else "Reset 3D Defaults",
+                             "def"),
+                            ("5", f"scripted_user_func dh,page,dmg_style,{lang}",
+                             "<< 返回" if is_cn else "<< Back",
+                             "dim"),
+                        ],
+                    ))
 
         # 2. Module 2: Bottom Kill HUD (2 enabled x 5 positions x 4 scales = 40 states)
         positions = (
@@ -391,10 +426,12 @@ def build_clientmenu_txt() -> bytes:
         "DmgHudMain_CN_111", "DmgHudMain_EN_111",
         "DmgHudMain_CN_010", "DmgHudMain_EN_010",
         "DmgHudDmg_CN_1_a_11", "DmgHudDmg_EN_1_a_11",
+        "DmgHudDmg_CN_1_d_11", "DmgHudDmg_EN_1_d_11",
         "DmgHudDmg_CN_1_s_01", "DmgHudDmg_EN_1_s_01",
-        "DmgHudDmgSt_CN_arc_1_light_m", "DmgHudDmgSt_EN_arc_1_light_m",
-        "DmgHudDmgSt_CN_apex_1_light_m", "DmgHudDmgSt_EN_apex_1_light_m",
-        "DmgHudDmgSt_CN_apex_2_light_m", "DmgHudDmgSt_EN_apex_2_light_m",
+        "DmgHudDmgSt_CN_1_light_m", "DmgHudDmgSt_EN_1_light_m",
+        "DmgHudDmgSt_CN_2_light_m", "DmgHudDmgSt_EN_2_light_m",
+        "DmgHudDmgSt2_CN_apex_auto_normal", "DmgHudDmgSt2_EN_apex_auto_normal",
+        "DmgHudDmgSt2_CN_arc_50_fast", "DmgHudDmgSt2_EN_arc_50_slow",
         "DmgHudKill_CN_1_bot_1080p", "DmgHudKill_EN_1_bot_1080p",
         "DmgHudNudge_CN_6", "DmgHudNudge_EN_6",
         "DmgHudNudgeOpt_CN_6", "DmgHudNudgeOpt_EN_6",
